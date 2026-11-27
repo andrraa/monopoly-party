@@ -13,12 +13,35 @@ export default defineConfig({
   build: {
     outDir: 'dist/client',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ['three', '@react-three/fiber', '@react-three/drei'],
-          react: ['react', 'react-dom', 'zustand'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          const normalized = id.replace(/\\/g, '/');
+
+          if (normalized.includes('/node_modules/three/')) {
+            return 'three-core';
+          }
+          if (
+            normalized.includes('/node_modules/@react-three/') ||
+            normalized.includes('/node_modules/three-stdlib/') ||
+            normalized.includes('/node_modules/react-reconciler/') ||
+            normalized.includes('/node_modules/troika-') ||
+            normalized.includes('/node_modules/maath/') ||
+            normalized.includes('/node_modules/suspend-react/')
+          ) {
+            return 'three-react';
+          }
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/zustand/') ||
+            normalized.includes('/node_modules/zod/')
+          ) {
+            return 'vendor-react';
+          }
+          return undefined;
         },
       },
     },

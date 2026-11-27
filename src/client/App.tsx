@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import { GameCanvas } from './scene/GameCanvas';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { useGameStore } from './store/gameStore';
 import { AuctionModal } from './ui/AuctionModal';
 import { DiceRollControl } from './ui/DiceRollControl';
@@ -10,6 +9,10 @@ import { OrientationGuard } from './ui/OrientationGuard';
 import { PropertyDrawer } from './ui/PropertyDrawer';
 import { TileActionModal } from './ui/TileActionModal';
 import { TradeModal } from './ui/TradeModal';
+
+const GameCanvas = lazy(() =>
+  import('./scene/GameCanvas').then((m) => ({ default: m.GameCanvas }))
+);
 
 export function App() {
   const rollAnchorRef = useRef<HTMLDivElement>(null);
@@ -40,19 +43,29 @@ export function App() {
         <LobbyScreen />
       ) : (
         <>
-          <GameCanvas
-            gameState={gameState}
-            cameraPreset={cameraPreset}
-            lowQuality={lowQuality}
-            rollSeq={rollSeq}
-            rollPower={lastRollPower}
-            diceAnimating={diceAnimating}
-            pawnAnimating={pawnAnimating}
-            rollAnchorRef={rollAnchorRef}
-            onSelectTile={setInspectedTile}
-            onDiceComplete={() => setDiceAnimating(false)}
-            onPawnAnimatingChange={setPawnAnimating}
-          />
+          <Suspense
+            fallback={
+              <div className="absolute inset-0 flex items-center justify-center bg-sky-300">
+                <div className="chubby-card rounded-3xl px-6 py-4 font-display font-bold text-slate-800 text-base">
+                  Memuat Pulau Nusantara 3D...
+                </div>
+              </div>
+            }
+          >
+            <GameCanvas
+              gameState={gameState}
+              cameraPreset={cameraPreset}
+              lowQuality={lowQuality}
+              rollSeq={rollSeq}
+              rollPower={lastRollPower}
+              diceAnimating={diceAnimating}
+              pawnAnimating={pawnAnimating}
+              rollAnchorRef={rollAnchorRef}
+              onSelectTile={setInspectedTile}
+              onDiceComplete={() => setDiceAnimating(false)}
+              onPawnAnimatingChange={setPawnAnimating}
+            />
+          </Suspense>
           <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
             <div
               ref={rollAnchorRef}
