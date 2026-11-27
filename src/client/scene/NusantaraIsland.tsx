@@ -4,6 +4,7 @@ import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
 import { ChubbyModel } from '../assets/ChubbyModel';
 import { LANDMARK_ASSETS } from '../assets/manifest';
+import { DicePlaygroundPets } from './DicePlaygroundPets';
 
 function ChubbyMonas() {
   const flameRef = useRef<THREE.Mesh>(null);
@@ -57,7 +58,7 @@ function ChubbyBorobudur() {
   ];
 
   return (
-    <group position={[-1.95, 0.32, 1.55]} rotation={[0, 0.25, 0]}>
+    <group position={[-2.25, 0.32, 1.15]} rotation={[0, 0.25, 0]}>
       <RoundedBox args={[1.3, 0.22, 1.3]} radius={0.07} smoothness={3} position={[0, 0.11, 0]} castShadow>
         <meshStandardMaterial color="#94A3B8" roughness={0.82} />
       </RoundedBox>
@@ -89,7 +90,7 @@ function ChubbyBorobudur() {
 
 function ChubbyPuraGate() {
   return (
-    <group position={[1.95, 0.32, 1.55]} rotation={[0, -0.35, 0]}>
+    <group position={[2.25, 0.32, 1.15]} rotation={[0, -0.35, 0]}>
       <RoundedBox args={[1.1, 0.16, 0.55]} radius={0.06} smoothness={2} position={[0, 0.08, 0]} castShadow>
         <meshStandardMaterial color="#B45309" roughness={0.78} />
       </RoundedBox>
@@ -179,7 +180,7 @@ function DriftingClouds() {
   );
 }
 
-export function NusantaraIsland() {
+export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boolean }) {
   const oceanRef = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     if (oceanRef.current) {
@@ -237,6 +238,7 @@ export function NusantaraIsland() {
         </RoundedBox>
       </group>
 
+      <DicePlaygroundPets diceAnimating={diceAnimating} />
       <DriftingClouds />
     </group>
   );

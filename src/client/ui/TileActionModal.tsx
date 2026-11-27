@@ -8,21 +8,23 @@ export function TileActionModal() {
     gameState,
     localPlayerId,
     inspectedTile,
+    diceAnimating,
     pawnAnimating,
     setInspectedTile,
     setActiveDrawer,
     dispatchIntent,
   } = useGameStore();
 
+  const isBusyAnimating = diceAnimating || pawnAnimating;
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const canControlCurrent =
-    !pawnAnimating &&
+    !isBusyAnimating &&
     currentPlayer &&
     !currentPlayer.isBot &&
     (mode !== 'online' || currentPlayer.id === localPlayerId);
 
   // 1. Debt Resolution Banner/Modal
-  if (gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt) {
+  if (!isBusyAnimating && gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt) {
     const debt = gameState.pendingDebt;
     const debtor = gameState.players.find((p) => p.id === debt.debtorId);
     const canAct =
@@ -79,7 +81,7 @@ export function TileActionModal() {
   }
 
   // 2. Drawn Card Reveal
-  if (gameState.lastCard && canControlCurrent && !pawnAnimating) {
+  if (gameState.lastCard && canControlCurrent) {
     const card = gameState.lastCard;
     const isChance = card.deck === 'chance';
     return (

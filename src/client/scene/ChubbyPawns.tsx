@@ -189,10 +189,26 @@ interface SinglePawnProps {
   player: PlayerState;
   slotIndex: number;
   isCurrentTurn: boolean;
+  diceAnimating: boolean;
+  activePawnPosRef?: React.MutableRefObject<THREE.Vector3>;
   onAnimationChange?: (animating: boolean) => void;
 }
 
-function AnimatedPawn({ player, slotIndex, isCurrentTurn, onAnimationChange }: SinglePawnProps) {
+function normalizeAngleDiff(diff: number): number {
+  let d = diff;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function AnimatedPawn({
+  player,
+  slotIndex,
+  isCurrentTurn,
+  diceAnimating,
+  activePawnPosRef,
+  onAnimationChange,
+}: SinglePawnProps) {
   const groupRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
@@ -201,9 +217,24 @@ function AnimatedPawn({ player, slotIndex, isCurrentTurn, onAnimationChange }: S
     displayPos: player.position,
     stepQueue: [] as number[],
     stepProgress: 0,
+    stepPause: 0,
     squash: 0,
+    facingY: 0,
+    isMoving: false,
     initialized: false,
   });
+  const initialPos = useRef(getPawnWorldPosition(player.position, slotIndex, player.inJail));
+  const targetVecRef = useRef(new THREE.Vector3());
+
+  useEffect(() => {
+    if (groupRef.current) {
+      groupRef.current.position.set(
+        initialPos.current[0],
+        initialPos.current[1],
+        initialPos.current[2]
+      );
+    }
+  }, []);
 
   useEffect(() => {
     const anim = animRef.current;
@@ -227,53 +258,86 @@ function AnimatedPawn({ player, slotIndex, isCurrentTurn, onAnimationChange }: S
         anim.stepQueue.push((lastTarget + i) % 40);
       }
     }
-    onAnimationChange?.(true);
-  }, [player.position, player.inJail, onAnimationChange]);
+  }, [player.position, player.inJail]);
 
   useFrame(({ clock }, delta) => {
     if (!groupRef.current || !bodyRef.current) return;
     const dt = Math.min(delta, 0.05);
     const anim = animRef.current;
 
-    if (anim.stepQueue.length > 0) {
-      const nextTile = anim.stepQueue[0];
-      const fromPos = getPawnWorldPosition(anim.displayPos, slotIndex, false);
-      const toPos = getPawnWorldPosition(
-        nextTile,
-        slotIndex,
-        nextTile === player.position && player.inJail
-      );
+    const shouldWalk = !diceAnimating && anim.stepQueue.length > 0;
+    if (shouldWalk && !anim.isMoving) {
+      anim.isMoving = true;
+      onAnimationChange?.(true);
+    }
 
-      anim.stepProgress += dt * 5.2;
-      if (anim.stepProgress >= 1) {
-        anim.displayPos = nextTile;
-        anim.stepQueue.shift();
-        anim.stepProgress = 0;
-        anim.squash = 1;
-        audioManager.play('hop');
-        groupRef.current.position.set(toPos[0], toPos[1], toPos[2]);
-        if (anim.stepQueue.length === 0) {
-          onAnimationChange?.(false);
-        }
+    if (shouldWalk) {
+      if (anim.stepPause > 0) {
+        anim.stepPause = Math.max(0, anim.stepPause - dt);
       } else {
-        const t = anim.stepProgress;
-        const x = THREE.MathUtils.lerp(fromPos[0], toPos[0], t);
-        const z = THREE.MathUtils.lerp(fromPos[2], toPos[2], t);
-        const arc = Math.sin(t * Math.PI) * 0.55;
-        groupRef.current.position.set(x, fromPos[1] + arc, z);
+        const nextTile = anim.stepQueue[0];
+        const fromPos = getPawnWorldPosition(anim.displayPos, slotIndex, false);
+        const toPos = getPawnWorldPosition(
+          nextTile,
+          slotIndex,
+          nextTile === player.position && player.inJail
+        );
+
+        // Smooth facing angle toward walk direction
+        const dx = toPos[0] - fromPos[0];
+        const dz = toPos[2] - fromPos[2];
+        if (dx * dx + dz * dz > 0.0001) {
+          const targetYaw = Math.atan2(dx, dz);
+          anim.facingY += normalizeAngleDiff(targetYaw - anim.facingY) * Math.min(1, dt * 12);
+        }
+
+        anim.stepProgress += dt * 2.45;
+        if (anim.stepProgress >= 1) {
+          anim.displayPos = nextTile;
+          anim.stepQueue.shift();
+          anim.stepProgress = 0;
+          anim.stepPause = anim.stepQueue.length > 0 ? 0.065 : 0;
+          anim.squash = 1;
+          audioManager.play('hop');
+          groupRef.current.position.set(toPos[0], toPos[1], toPos[2]);
+          if (anim.stepQueue.length === 0) {
+            anim.isMoving = false;
+            onAnimationChange?.(false);
+          }
+        } else {
+          const t = anim.stepProgress;
+          const ease = t * t * (3 - 2 * t);
+          const x = THREE.MathUtils.lerp(fromPos[0], toPos[0], ease);
+          const z = THREE.MathUtils.lerp(fromPos[2], toPos[2], ease);
+          const arc = Math.pow(Math.sin(t * Math.PI), 0.85) * 0.46;
+          groupRef.current.position.set(x, fromPos[1] + arc, z);
+        }
       }
     } else {
-      const rest = getPawnWorldPosition(player.position, slotIndex, player.inJail);
-      const idleBob = isCurrentTurn ? Math.sin(clock.elapsedTime * 3.2) * 0.04 : 0;
-      groupRef.current.position.lerp(new THREE.Vector3(rest[0], rest[1] + idleBob, rest[2]), 0.2);
+      const rest = getPawnWorldPosition(
+        anim.displayPos,
+        slotIndex,
+        anim.displayPos === player.position && player.inJail
+      );
+      const idleBob = isCurrentTurn && !diceAnimating ? Math.sin(clock.elapsedTime * 3.0) * 0.035 : 0;
+      targetVecRef.current.set(rest[0], rest[1] + idleBob, rest[2]);
+      groupRef.current.position.lerp(targetVecRef.current, 0.16);
     }
+
+    // Apply smooth facing + slight forward lean while hopping
+    bodyRef.current.rotation.y = anim.facingY;
+    bodyRef.current.rotation.x = shouldWalk && anim.stepProgress > 0
+      ? Math.sin(anim.stepProgress * Math.PI) * 0.14
+      : 0;
 
     // Squash & stretch recovery
     if (anim.squash > 0.01) {
-      anim.squash = Math.max(0, anim.squash - dt * 5.5);
-      const sy = 1 - anim.squash * 0.24;
-      const sxz = 1 + anim.squash * 0.16;
+      anim.squash = Math.max(0, anim.squash - dt * 4.2);
+      const sy = 1 - anim.squash * 0.2;
+      const sxz = 1 + anim.squash * 0.14;
       bodyRef.current.scale.set(sxz, sy, sxz);
+    } else if (shouldWalk && anim.stepProgress > 0 && anim.stepProgress < 0.35) {
+      bodyRef.current.scale.set(0.94, 1.09, 0.94);
     } else {
       bodyRef.current.scale.set(1, 1, 1);
     }
@@ -282,15 +346,18 @@ function AnimatedPawn({ player, slotIndex, isCurrentTurn, onAnimationChange }: S
       const pulse = 1 + Math.sin(clock.elapsedTime * 4) * 0.08;
       ringRef.current.scale.set(pulse, pulse, 1);
     }
+
+    if (isCurrentTurn && activePawnPosRef && groupRef.current) {
+      activePawnPosRef.current.copy(groupRef.current.position);
+    }
   });
 
   if (player.bankrupt) return null;
 
   const meta = getPawnMeta(player.pawn);
-  const startPos = getPawnWorldPosition(player.position, slotIndex, player.inJail);
 
   return (
-    <group ref={groupRef} position={startPos}>
+    <group ref={groupRef}>
       {/* Player Base Disc */}
       <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.28, 0.31, 0.07, 18]} />
@@ -318,10 +385,17 @@ function AnimatedPawn({ player, slotIndex, isCurrentTurn, onAnimationChange }: S
 
 interface ChubbyPawnsProps {
   gameState: GameState;
+  diceAnimating: boolean;
+  activePawnPosRef?: React.MutableRefObject<THREE.Vector3>;
   onPawnAnimatingChange?: (animating: boolean) => void;
 }
 
-export function ChubbyPawns({ gameState, onPawnAnimatingChange }: ChubbyPawnsProps) {
+export function ChubbyPawns({
+  gameState,
+  diceAnimating,
+  activePawnPosRef,
+  onPawnAnimatingChange,
+}: ChubbyPawnsProps) {
   const currentId = gameState.players[gameState.currentPlayerIndex]?.id;
 
   return (
@@ -332,6 +406,8 @@ export function ChubbyPawns({ gameState, onPawnAnimatingChange }: ChubbyPawnsPro
           player={player}
           slotIndex={idx}
           isCurrentTurn={player.id === currentId}
+          diceAnimating={diceAnimating}
+          activePawnPosRef={player.id === currentId ? activePawnPosRef : undefined}
           onAnimationChange={player.id === currentId ? onPawnAnimatingChange : undefined}
         />
       ))}

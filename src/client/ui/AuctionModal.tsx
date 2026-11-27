@@ -2,9 +2,11 @@ import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia
 import { useGameStore } from '../store/gameStore';
 
 export function AuctionModal() {
-  const { mode, gameState, localPlayerId, dispatchIntent } = useGameStore();
+  const { mode, gameState, localPlayerId, diceAnimating, pawnAnimating, dispatchIntent } = useGameStore();
 
-  if (gameState.phase !== 'AUCTION' || !gameState.auction) return null;
+  if (diceAnimating || pawnAnimating || gameState.phase !== 'AUCTION' || !gameState.auction) {
+    return null;
+  }
 
   const auction = gameState.auction;
   const tile = getTile(auction.tileIndex);

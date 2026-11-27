@@ -15,9 +15,6 @@ interface IndonesiaBoardProps {
 }
 
 export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps) {
-  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const activeTileIndex = currentPlayer && !currentPlayer.bankrupt ? currentPlayer.position : -1;
-
   const textures = useMemo(() => BOARD_TILES.map((t) => getTileTexture(t)), []);
 
   return (
@@ -51,7 +48,6 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
         const owner = prop?.ownerId
           ? gameState.players.find((p) => p.id === prop.ownerId)
           : undefined;
-        const isCurrentPos = idx === activeTileIndex;
         const groupColor = tile.group ? GROUP_COLORS[tile.group] : '#FFF8EC';
 
         return (
@@ -94,14 +90,6 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
                 >
                   <meshStandardMaterial color={groupColor} roughness={0.45} />
                 </RoundedBox>
-              )}
-
-              {/* Active turn tile highlight */}
-              {isCurrentPos && (
-                <mesh position={[0, 0.075, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                  <ringGeometry args={[0.38, 0.46, 24]} />
-                  <meshBasicMaterial color={currentPlayer?.color ?? '#FACC15'} transparent opacity={0.85} />
-                </mesh>
               )}
             </group>
 

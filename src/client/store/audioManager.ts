@@ -62,6 +62,13 @@ class AudioManager {
     osc.stop(now + duration + 0.02);
   }
 
+  playChargeTick(power: number) {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+    this.tone(280 + power * 420, 0.04, 'sine', 0.055);
+  }
+
   play(sfx: SoundEffect) {
     if (this.muted) return;
     this.unlock();

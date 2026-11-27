@@ -2,7 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "monopoly-party",
   "main": "src/worker/index.ts",
-  "compatibility_date": "2026-11-27",
+  "compatibility_date": "2025-07-18",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist/client",

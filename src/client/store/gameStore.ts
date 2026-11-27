@@ -15,7 +15,7 @@ import { audioManager } from './audioManager';
 import { OnlineRoomClient, loadSavedSession, saveSession } from './netClient';
 
 export type PlayMode = 'solo' | 'pass_and_play' | 'online';
-export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log';
+export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log' | 'settings';
 
 interface GameStoreState {
   screen: 'lobby' | 'game';
@@ -31,6 +31,9 @@ interface GameStoreState {
   soundMuted: boolean;
   inspectedTile: number | null;
   activeDrawer: ActiveDrawer;
+  rollSeq: number;
+  lastRollPower: number;
+  diceAnimating: boolean;
   pawnAnimating: boolean;
 
   setCameraPreset: (preset: CameraPreset) => void;
@@ -38,6 +41,7 @@ interface GameStoreState {
   toggleSoundMuted: () => void;
   setInspectedTile: (tileIndex: number | null) => void;
   setActiveDrawer: (drawer: ActiveDrawer) => void;
+  setDiceAnimating: (animating: boolean) => void;
   setPawnAnimating: (animating: boolean) => void;
   clearError: () => void;
 
@@ -55,7 +59,7 @@ interface GameStoreState {
   updateOnlinePawn: (pawn: PawnId) => void;
   leaveToLobby: () => void;
 
-  dispatchIntent: (intent: PlayerIntent, actorIdOverride?: string) => void;
+  dispatchIntent: (intent: PlayerIntent, actorIdOverride?: string, rollPower?: number) => void;
 }
 
 const DEFAULT_SEATS: LobbySeatConfig[] = [
@@ -104,8 +108,8 @@ function getRequiredActorId(state: GameState): string | null {
 export const useGameStore = create<GameStoreState>((set, get) => {
   function scheduleLocalBotStep() {
     clearBotTimer();
-    const { mode, gameState, screen, pawnAnimating } = get();
-    if (screen !== 'game' || mode === 'online' || pawnAnimating) return;
+    const { mode, gameState, screen, diceAnimating, pawnAnimating } = get();
+    if (screen !== 'game' || mode === 'online' || diceAnimating || pawnAnimating) return;
     if (gameState.phase === 'LOBBY' || gameState.phase === 'GAME_OVER') return;
 
     const actorId = getRequiredActorId(gameState);
@@ -116,7 +120,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const delay = gameState.phase === 'AUCTION' ? 520 : 750;
     botTimer = window.setTimeout(() => {
       const latest = get();
-      if (latest.mode === 'online' || latest.screen !== 'game' || latest.pawnAnimating) return;
+      if (
+        latest.mode === 'online' ||
+        latest.screen !== 'game' ||
+        latest.diceAnimating ||
+        latest.pawnAnimating
+      ) {
+        return;
+      }
       const intent = chooseBotIntent(latest.gameState, actor.id);
       if (intent) {
         latest.dispatchIntent(intent, actor.id);
@@ -129,17 +140,25 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       netClient = new OnlineRoomClient({
         onState: (nextState, hostPlayerId) => {
           const prev = get().gameState;
-          if (nextState.lastDice && nextState.turnCount !== prev.turnCount) {
+          const prevLastLogId = prev.logs[prev.logs.length - 1]?.id ?? 0;
+          const rolledNow =
+            Boolean(nextState.lastDice) &&
+            nextState.logs.some(
+              (l) => l.id > prevLastLogId && l.message.includes('melempar dadu')
+            );
+          if (rolledNow) {
             audioManager.play('dice');
           }
           if (nextState.phase === 'GAME_OVER' && prev.phase !== 'GAME_OVER') {
             audioManager.play('win');
           }
-          set({
+          set((s) => ({
             gameState: nextState,
             hostPlayerId,
             screen: nextState.phase === 'LOBBY' ? 'lobby' : 'game',
-          });
+            rollSeq: rolledNow ? s.rollSeq + 1 : s.rollSeq,
+            diceAnimating: rolledNow ? true : s.diceAnimating,
+          }));
         },
         onError: (message) => set({ errorBanner: message }),
         onStatus: (netStatus) => set({ netStatus }),
@@ -162,6 +181,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     soundMuted: false,
     inspectedTile: null,
     activeDrawer: 'none',
+    rollSeq: 0,
+    lastRollPower: 0.65,
+    diceAnimating: false,
     pawnAnimating: false,
 
     setCameraPreset: (cameraPreset) => set({ cameraPreset }),
@@ -174,6 +196,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }),
     setInspectedTile: (inspectedTile) => set({ inspectedTile }),
     setActiveDrawer: (activeDrawer) => set({ activeDrawer }),
+    setDiceAnimating: (diceAnimating) => {
+      set({ diceAnimating });
+      if (!diceAnimating) scheduleLocalBotStep();
+    },
     setPawnAnimating: (pawnAnimating) => {
       set({ pawnAnimating });
       if (!pawnAnimating) scheduleLocalBotStep();
@@ -197,6 +223,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activeDrawer: 'none',
         inspectedTile: null,
         errorBanner: null,
+        rollSeq: 0,
+        lastRollPower: 0.65,
+        diceAnimating: false,
+        pawnAnimating: false,
       });
       scheduleLocalBotStep();
     },
@@ -278,14 +308,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         netStatus: 'disconnected',
         activeDrawer: 'none',
         inspectedTile: null,
+        rollSeq: 0,
+        lastRollPower: 0.65,
+        diceAnimating: false,
+        pawnAnimating: false,
       });
     },
 
-    dispatchIntent: (intent, actorIdOverride) => {
+    dispatchIntent: (intent, actorIdOverride, rollPower) => {
       const { mode, gameState, localPlayerId } = get();
       audioManager.unlock();
 
       if (mode === 'online') {
+        if (intent.type === 'ROLL_DICE') {
+          const power = Math.max(0.15, Math.min(1, rollPower ?? 0.65));
+          set({ lastRollPower: power });
+        }
         netClient?.send({ type: 'INTENT', intent });
         return;
       }
@@ -305,7 +343,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       playIntentAudio(gameState, res.state, intent);
-      set({ gameState: res.state, errorBanner: null });
+      if (intent.type === 'ROLL_DICE') {
+        const power = Math.max(
+          0.15,
+          Math.min(1, rollPower ?? 0.45 + Math.random() * 0.45)
+        );
+        set((s) => ({
+          gameState: res.state,
+          errorBanner: null,
+          rollSeq: s.rollSeq + 1,
+          lastRollPower: power,
+          diceAnimating: true,
+        }));
+      } else {
+        set({ gameState: res.state, errorBanner: null });
+      }
       scheduleLocalBotStep();
     },
   };
