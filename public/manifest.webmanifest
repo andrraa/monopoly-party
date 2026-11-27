@@ -1,0 +1,11 @@
+{
+  "name": "Monopoly Party! — Edisi Nusantara 3D",
+  "short_name": "Monopoly Party!",
+  "description": "Game Monopoly 3D Chubby Peta Indonesia dengan Global Rules.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#38BDF8",
+  "theme_color": "#0EA5E9",
+  "icons": []
+}

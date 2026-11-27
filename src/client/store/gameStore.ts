@@ -1,0 +1,312 @@
+import { create } from 'zustand';
+import { PLAYER_COLORS } from '@shared/data/boardIndonesia';
+import { chooseBotIntent } from '@shared/engine/botAi';
+import { applyIntent, createInitialGameState } from '@shared/engine/gameReducer';
+import type {
+  BotDifficulty,
+  GameSettings,
+  GameState,
+  LobbySeatConfig,
+  PawnId,
+  PlayerIntent,
+} from '@shared/types/game';
+import type { CameraPreset } from '../scene/GameCanvas';
+import { audioManager } from './audioManager';
+import { OnlineRoomClient, loadSavedSession, saveSession } from './netClient';
+
+export type PlayMode = 'solo' | 'pass_and_play' | 'online';
+export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log';
+
+interface GameStoreState {
+  screen: 'lobby' | 'game';
+  mode: PlayMode;
+  gameState: GameState;
+  localPlayerId: string | null;
+  hostPlayerId: string | null;
+  roomCode: string | null;
+  netStatus: 'disconnected' | 'connecting' | 'connected';
+  errorBanner: string | null;
+  cameraPreset: CameraPreset;
+  lowQuality: boolean;
+  soundMuted: boolean;
+  inspectedTile: number | null;
+  activeDrawer: ActiveDrawer;
+  pawnAnimating: boolean;
+
+  setCameraPreset: (preset: CameraPreset) => void;
+  toggleLowQuality: () => void;
+  toggleSoundMuted: () => void;
+  setInspectedTile: (tileIndex: number | null) => void;
+  setActiveDrawer: (drawer: ActiveDrawer) => void;
+  setPawnAnimating: (animating: boolean) => void;
+  clearError: () => void;
+
+  startLocalGame: (
+    mode: 'solo' | 'pass_and_play',
+    seats: LobbySeatConfig[],
+    settings: GameSettings
+  ) => void;
+  createOnlineRoom: (playerName: string, pawn: PawnId, fastMode: boolean) => Promise<void>;
+  joinOnlineRoom: (roomCode: string, playerName: string, pawn: PawnId) => Promise<void>;
+  tryRestoreOnlineSession: () => Promise<void>;
+  addOnlineBot: (difficulty: BotDifficulty) => void;
+  removeOnlineSeat: (playerId: string) => void;
+  updateOnlineSettings: (settings: GameSettings) => void;
+  updateOnlinePawn: (pawn: PawnId) => void;
+  leaveToLobby: () => void;
+
+  dispatchIntent: (intent: PlayerIntent, actorIdOverride?: string) => void;
+}
+
+const DEFAULT_SEATS: LobbySeatConfig[] = [
+  { id: 'p1', name: 'Kamu', pawn: 'komodo', color: PLAYER_COLORS[0], isBot: false, botDifficulty: 'pintar', connected: true },
+  { id: 'p2', name: 'Bot Ondel', pawn: 'ondel', color: PLAYER_COLORS[1], isBot: true, botDifficulty: 'pintar', connected: true },
+  { id: 'p3', name: 'Bot Bakso', pawn: 'bakso', color: PLAYER_COLORS[2], isBot: true, botDifficulty: 'santai', connected: true },
+];
+
+let botTimer: number | null = null;
+let netClient: OnlineRoomClient | null = null;
+
+function clearBotTimer() {
+  if (botTimer !== null) {
+    clearTimeout(botTimer);
+    botTimer = null;
+  }
+}
+
+function playIntentAudio(prev: GameState, next: GameState, intent: PlayerIntent) {
+  if (intent.type === 'ROLL_DICE') audioManager.play('dice');
+  else if (intent.type === 'BUY_PROPERTY') audioManager.play('buy');
+  else if (intent.type === 'BUILD_HOUSE') audioManager.play('build');
+  else if (intent.type === 'PLACE_BID') audioManager.play('gavel');
+  else if (intent.type === 'PAY_JAIL_FINE' || intent.type === 'PAY_DEBT') audioManager.play('coinPay');
+  else if (intent.type === 'END_TURN' && next.currentPlayerIndex !== prev.currentPlayerIndex) {
+    audioManager.play('turn');
+  }
+  if (next.lastCard && next.lastCard.id !== prev.lastCard?.id) {
+    audioManager.play('card');
+  }
+  if (next.phase === 'GAME_OVER' && prev.phase !== 'GAME_OVER') {
+    audioManager.play('win');
+  }
+}
+
+function getRequiredActorId(state: GameState): string | null {
+  if (state.phase === 'AUCTION' && state.auction) return state.auction.activeBidderId;
+  if (state.phase === 'DEBT_RESOLUTION' && state.pendingDebt) return state.pendingDebt.debtorId;
+  if (state.phase === 'TRADE_OFFER' && state.pendingTrade) return state.pendingTrade.toPlayerId;
+  if (state.phase === 'PRE_ROLL' || state.phase === 'TILE_ACTION') {
+    return state.players[state.currentPlayerIndex]?.id ?? null;
+  }
+  return null;
+}
+
+export const useGameStore = create<GameStoreState>((set, get) => {
+  function scheduleLocalBotStep() {
+    clearBotTimer();
+    const { mode, gameState, screen, pawnAnimating } = get();
+    if (screen !== 'game' || mode === 'online' || pawnAnimating) return;
+    if (gameState.phase === 'LOBBY' || gameState.phase === 'GAME_OVER') return;
+
+    const actorId = getRequiredActorId(gameState);
+    if (!actorId) return;
+    const actor = gameState.players.find((p) => p.id === actorId);
+    if (!actor || !actor.isBot) return;
+
+    const delay = gameState.phase === 'AUCTION' ? 520 : 750;
+    botTimer = window.setTimeout(() => {
+      const latest = get();
+      if (latest.mode === 'online' || latest.screen !== 'game' || latest.pawnAnimating) return;
+      const intent = chooseBotIntent(latest.gameState, actor.id);
+      if (intent) {
+        latest.dispatchIntent(intent, actor.id);
+      }
+    }, delay);
+  }
+
+  function ensureNetClient(): OnlineRoomClient {
+    if (!netClient) {
+      netClient = new OnlineRoomClient({
+        onState: (nextState, hostPlayerId) => {
+          const prev = get().gameState;
+          if (nextState.lastDice && nextState.turnCount !== prev.turnCount) {
+            audioManager.play('dice');
+          }
+          if (nextState.phase === 'GAME_OVER' && prev.phase !== 'GAME_OVER') {
+            audioManager.play('win');
+          }
+          set({
+            gameState: nextState,
+            hostPlayerId,
+            screen: nextState.phase === 'LOBBY' ? 'lobby' : 'game',
+          });
+        },
+        onError: (message) => set({ errorBanner: message }),
+        onStatus: (netStatus) => set({ netStatus }),
+      });
+    }
+    return netClient;
+  }
+
+  return {
+    screen: 'lobby',
+    mode: 'solo',
+    gameState: createInitialGameState(DEFAULT_SEATS, { fastMode: false, maxRounds: 25, turnTimerSec: 30 }),
+    localPlayerId: 'p1',
+    hostPlayerId: 'p1',
+    roomCode: null,
+    netStatus: 'disconnected',
+    errorBanner: null,
+    cameraPreset: 'diorama',
+    lowQuality: false,
+    soundMuted: false,
+    inspectedTile: null,
+    activeDrawer: 'none',
+    pawnAnimating: false,
+
+    setCameraPreset: (cameraPreset) => set({ cameraPreset }),
+    toggleLowQuality: () => set((s) => ({ lowQuality: !s.lowQuality })),
+    toggleSoundMuted: () =>
+      set((s) => {
+        const next = !s.soundMuted;
+        audioManager.setMuted(next);
+        return { soundMuted: next };
+      }),
+    setInspectedTile: (inspectedTile) => set({ inspectedTile }),
+    setActiveDrawer: (activeDrawer) => set({ activeDrawer }),
+    setPawnAnimating: (pawnAnimating) => {
+      set({ pawnAnimating });
+      if (!pawnAnimating) scheduleLocalBotStep();
+    },
+    clearError: () => set({ errorBanner: null }),
+
+    startLocalGame: (mode, seats, settings) => {
+      clearBotTimer();
+      netClient?.disconnect();
+      audioManager.unlock();
+      const seed = Math.floor(Math.random() * 2_000_000_000) + 1;
+      const initial = createInitialGameState(seats, settings, seed);
+      const started = applyIntent(initial, seats[0].id, { type: 'START_GAME' }).state;
+      set({
+        screen: 'game',
+        mode,
+        gameState: started,
+        localPlayerId: seats[0].id,
+        hostPlayerId: seats[0].id,
+        roomCode: null,
+        activeDrawer: 'none',
+        inspectedTile: null,
+        errorBanner: null,
+      });
+      scheduleLocalBotStep();
+    },
+
+    createOnlineRoom: async (playerName, pawn, fastMode) => {
+      audioManager.unlock();
+      set({ errorBanner: null });
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerName, pawn, fastMode }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        set({ errorBanner: err.error || 'Gagal membuat room online.' });
+        return;
+      }
+      const data = (await res.json()) as {
+        roomCode: string;
+        playerId: string;
+        sessionToken: string;
+      };
+      set({
+        mode: 'online',
+        roomCode: data.roomCode,
+        localPlayerId: data.playerId,
+        hostPlayerId: data.playerId,
+      });
+      ensureNetClient().connect(data, playerName, pawn);
+    },
+
+    joinOnlineRoom: async (rawCode, playerName, pawn) => {
+      audioManager.unlock();
+      const roomCode = rawCode.trim().toUpperCase();
+      set({ errorBanner: null });
+      const check = await fetch(`/api/rooms/${roomCode}`);
+      if (!check.ok) {
+        set({ errorBanner: 'Room tidak ditemukan atau sudah berakhir.' });
+        return;
+      }
+      const token = crypto.randomUUID();
+      const session = { roomCode, playerId: '', sessionToken: token };
+      set({ mode: 'online', roomCode });
+      ensureNetClient().connect(session, playerName, pawn);
+    },
+
+    tryRestoreOnlineSession: async () => {
+      const saved = loadSavedSession();
+      if (!saved) return;
+      const check = await fetch(`/api/rooms/${saved.roomCode}`).catch(() => null);
+      if (!check || !check.ok) {
+        saveSession(null);
+        return;
+      }
+      set({ mode: 'online', roomCode: saved.roomCode, localPlayerId: saved.playerId });
+      ensureNetClient().connect(saved, 'Pemain', 'komodo');
+    },
+
+    addOnlineBot: (difficulty) => {
+      netClient?.send({ type: 'ADD_BOT', difficulty });
+    },
+    removeOnlineSeat: (playerId) => {
+      netClient?.send({ type: 'REMOVE_SEAT', playerId });
+    },
+    updateOnlineSettings: (settings) => {
+      netClient?.send({ type: 'UPDATE_SETTINGS', settings });
+    },
+    updateOnlinePawn: (pawn) => {
+      netClient?.send({ type: 'UPDATE_PAWN', pawn });
+    },
+
+    leaveToLobby: () => {
+      clearBotTimer();
+      netClient?.disconnect();
+      set({
+        screen: 'lobby',
+        mode: 'solo',
+        roomCode: null,
+        netStatus: 'disconnected',
+        activeDrawer: 'none',
+        inspectedTile: null,
+      });
+    },
+
+    dispatchIntent: (intent, actorIdOverride) => {
+      const { mode, gameState, localPlayerId } = get();
+      audioManager.unlock();
+
+      if (mode === 'online') {
+        netClient?.send({ type: 'INTENT', intent });
+        return;
+      }
+
+      // In pass_and_play, any human seat required by current phase can act
+      const requiredId = getRequiredActorId(gameState);
+      const actorId =
+        actorIdOverride ??
+        (mode === 'pass_and_play' ? requiredId ?? localPlayerId : localPlayerId);
+
+      if (!actorId) return;
+
+      const res = applyIntent(gameState, actorId, intent);
+      if (res.error) {
+        set({ errorBanner: res.error });
+        return;
+      }
+
+      playIntentAudio(gameState, res.state, intent);
+      set({ gameState: res.state, errorBanner: null });
+      scheduleLocalBotStep();
+    },
+  };
+});
