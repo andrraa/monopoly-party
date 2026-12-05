@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatRupiah } from '@shared/data/boardIndonesia';
-import { getPlayerProperties } from '@shared/engine/rules';
-import type { GameState, PlayerState } from '@shared/types/game';
+import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
+import { calculateNetWorth, getPlayerProperties } from '@shared/engine/rules';
+import type { GameLogEntry, GameState, PlayerState } from '@shared/types/game';
 import { getPawnMeta } from '../assets/manifest';
+import type { CameraPreset } from '../scene/GameCanvas';
 import { useGameStore } from '../store/gameStore';
 import {
   isFullscreen,
@@ -10,19 +11,18 @@ import {
   subscribeFullscreenChange,
   toggleFullscreen,
 } from '../utils/fullscreen';
+import { shareRoomLink } from '../utils/roomUrl';
+
+const CAMERA_CYCLE: CameraPreset[] = ['diorama', 'follow', 'top'];
+const CAMERA_LABELS: Record<CameraPreset, string> = {
+  diorama: 'Diorama',
+  follow: 'Ikuti',
+  top: 'Atas',
+};
 
 function GearIcon() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2.3}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="w-4 h-4"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
@@ -31,16 +31,7 @@ function GearIcon() {
 
 function FullscreenIcon({ active }: { active: boolean }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2.3}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="w-4 h-4"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
       {active ? (
         <>
           <path d="M8 3v3a2 2 0 0 1-2 2H3" />
@@ -60,79 +51,147 @@ function FullscreenIcon({ active }: { active: boolean }) {
   );
 }
 
-function PlayerCornerCard({
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+  );
+}
+
+function HomeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+    </svg>
+  );
+}
+
+function SwapIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+      <path d="m16 3 4 4-4 4" />
+      <path d="M20 7H4" />
+      <path d="m8 21-4-4 4-4" />
+      <path d="M4 17h16" />
+    </svg>
+  );
+}
+
+function HistoryIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+function PlayerRosterChip({
   player,
   gameState,
   isActive,
   isLocal,
-  align,
+  onInspect,
 }: {
-  player: PlayerState | undefined;
+  player: PlayerState;
   gameState: GameState;
   isActive: boolean;
   isLocal: boolean;
-  align: 'left' | 'right';
+  onInspect: () => void;
 }) {
-  if (!player) return null;
-  const ownedCount = getPlayerProperties(gameState, player.id).length;
-  const pawnMeta = getPawnMeta(player.pawn);
-  const isRight = align === 'right';
+  const ownedIndices = getPlayerProperties(gameState, player.id);
+  const dotColors = ownedIndices.slice(0, 5).map((idx) => {
+    const t = getTile(idx);
+    return t.group ? GROUP_COLORS[t.group] : '#64748B';
+  });
 
   return (
-    <div
-      className={`pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-2xl border-2 transition-all shadow-md min-w-[100px] max-w-[136px] sm:min-w-[132px] sm:max-w-[168px] ${
-        isRight ? 'flex-row-reverse text-right' : 'flex-row text-left'
-      } ${
+    <button
+      type="button"
+      onClick={onInspect}
+      className={`pointer-events-auto chubby-btn flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-2xl border-2 text-left transition-all shadow-sm shrink-0 cursor-pointer ${
         player.bankrupt
-          ? 'bg-slate-200/80 border-slate-300 opacity-55'
+          ? 'bg-slate-200/85 border-slate-300 opacity-55'
           : isActive
-          ? 'bg-amber-100/95 border-amber-400 ring-2 ring-amber-300/80 scale-[1.03]'
-          : 'bg-white/92 border-white/90'
+          ? 'bg-amber-50/96 border-amber-400 ring-2 ring-amber-300/75 shadow-md'
+          : 'bg-white/90 border-white/90 hover:bg-white'
       }`}
     >
-      <div
-        className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl shrink-0 flex items-center justify-center text-white font-display font-bold text-[11px] sm:text-xs shadow-inner border-2 border-white"
-        style={{ backgroundColor: player.color }}
-        title={pawnMeta.name}
-      >
-        {player.name.slice(0, 2).toUpperCase()}
+      <div className="relative shrink-0">
+        <div
+          className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-white font-display font-bold text-[11px] border-2 border-white shadow-inner"
+          style={{ backgroundColor: player.color }}
+        >
+          {player.name.slice(0, 2).toUpperCase()}
+        </div>
+        {isActive && !player.bankrupt && (
+          <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white animate-pulse" />
+        )}
       </div>
 
-      <div className="min-w-0 flex-1 leading-tight">
-        <div className={`flex items-center gap-1 ${isRight ? 'justify-end' : 'justify-start'}`}>
-          <span className="font-display font-bold text-[11px] sm:text-xs text-slate-900 truncate">
+      <div className="min-w-0 leading-tight">
+        <div className="flex items-center gap-1">
+          <span className="font-display font-bold text-[11px] sm:text-xs text-slate-900 truncate max-w-[66px] sm:max-w-[92px]">
             {player.name}
           </span>
           {isLocal && (
-            <span className="px-1 rounded bg-sky-500 text-white text-[8px] sm:text-[9px] font-extrabold shrink-0">
+            <span className="px-1 rounded bg-sky-500 text-white text-[8px] font-extrabold shrink-0">
               MU
             </span>
           )}
           {!player.isBot && !player.connected && (
-            <span className="px-1 rounded bg-rose-200 text-rose-800 text-[8px] sm:text-[9px] font-extrabold shrink-0">
+            <span className="px-1 rounded bg-rose-200 text-rose-800 text-[8px] font-extrabold shrink-0">
               OFF
             </span>
           )}
           {player.inJail && (
-            <span className="px-1 rounded bg-rose-500 text-white text-[8px] sm:text-[9px] font-extrabold shrink-0">
+            <span className="px-1 rounded bg-rose-500 text-white text-[8px] font-extrabold shrink-0">
               SEL
             </span>
           )}
           {player.bankrupt && (
-            <span className="px-1 rounded bg-slate-600 text-white text-[8px] sm:text-[9px] font-extrabold shrink-0">
+            <span className="px-1 rounded bg-slate-600 text-white text-[8px] font-extrabold shrink-0">
               KO
             </span>
           )}
         </div>
-        <div className="text-[11px] sm:text-xs font-extrabold text-emerald-700">
-          {formatRupiah(player.cash)}
-        </div>
-        <div className="text-[9px] sm:text-[10px] font-bold text-slate-500">
-          🏠 {ownedCount} aset
+
+        <div className="flex items-center gap-1.5 mt-0.5">
+          <span className="text-[11px] font-extrabold text-emerald-700 tabular-nums">
+            {formatRupiah(player.cash)}
+          </span>
+          {dotColors.length > 0 && (
+            <div className="hidden xs:flex sm:flex items-center gap-0.5">
+              {dotColors.map((color, i) => (
+                <span
+                  key={i}
+                  className="w-1.5 h-1.5 rounded-full border border-black/15"
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+              {ownedIndices.length > 5 && (
+                <span className="text-[9px] font-extrabold text-slate-500">
+                  +{ownedIndices.length - 5}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </button>
   );
+}
+
+function getLogToneClass(kind: GameLogEntry['kind']): string {
+  if (kind === 'alert' || kind === 'jail') return 'bg-rose-50/95 border-rose-300 text-rose-900';
+  if (kind === 'money') return 'bg-emerald-50/95 border-emerald-300 text-emerald-900';
+  if (kind === 'property') return 'bg-sky-50/95 border-sky-300 text-sky-900';
+  if (kind === 'card') return 'bg-amber-50/95 border-amber-300 text-amber-950';
+  return 'bg-white/92 border-amber-200 text-slate-800';
 }
 
 export function HudOverlay() {
@@ -155,15 +214,27 @@ export function HudOverlay() {
     toggleLowQuality,
     toggleSoundMuted,
     setActiveDrawer,
+    setInspectedTile,
     dispatchIntent,
     leaveToLobby,
   } = useGameStore();
 
   const [fsActive, setFsActive] = useState(() => isFullscreen());
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [visibleLogId, setVisibleLogId] = useState<number | null>(null);
+  const [turnFlashText, setTurnFlashText] = useState<string | null>(null);
   const canFullscreen = isFullscreenSupported();
+
   useEffect(() => subscribeFullscreenChange(setFsActive), []);
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+  const localPlayer =
+    mode === 'online'
+      ? gameState.players.find((p) => p.id === localPlayerId)
+      : currentPlayer;
+  const localOwnedCount = localPlayer ? getPlayerProperties(gameState, localPlayer.id).length : 0;
+
   const canControlCurrent =
     !diceAnimating &&
     !pawnAnimating &&
@@ -171,13 +242,45 @@ export function HudOverlay() {
     !currentPlayer.isBot &&
     (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
 
+  // Show latest event briefly as a live tabletop ticker
+  const latestLog = gameState.logs[gameState.logs.length - 1];
+  useEffect(() => {
+    if (!latestLog) return;
+    setVisibleLogId(latestLog.id);
+    const timer = window.setTimeout(() => {
+      setVisibleLogId((prev) => (prev === latestLog.id ? null : prev));
+    }, 4200);
+    return () => clearTimeout(timer);
+  }, [latestLog?.id]);
+
+  // Brief non-blocking turn notification when a human player's turn starts
+  const lastTurnBannerKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (gameState.phase !== 'PRE_ROLL' || !currentPlayer || currentPlayer.isBot) return;
+    const isMineOnline = mode === 'online' && Boolean(localPlayerId) && currentPlayer.id === localPlayerId;
+    const key = `${gameState.turnCount}:${currentPlayer.id}`;
+    if (lastTurnBannerKeyRef.current === key) return;
+    lastTurnBannerKeyRef.current = key;
+
+    if (isMineOnline) {
+      setTurnFlashText('Giliranmu! Tahan tombol dadu');
+    } else if (mode === 'pass_and_play') {
+      setTurnFlashText(`Giliran ${currentPlayer.name}`);
+    } else {
+      return;
+    }
+    const timer = window.setTimeout(() => setTurnFlashText(null), 1800);
+    return () => clearTimeout(timer);
+  }, [gameState.phase, gameState.turnCount, currentPlayer?.id, currentPlayer?.isBot, currentPlayer?.name, mode, localPlayerId]);
+
   // Auto-End Turn Progress Bar
   const shouldAutoEnd =
     canControlCurrent &&
     gameState.phase === 'TILE_ACTION' &&
     !gameState.pendingTileAction &&
     !gameState.lastCard;
-  const isAutoEndPaused = activeDrawer !== 'none' || inspectedTile !== null;
+  const isAutoEndPaused =
+    activeDrawer !== 'none' || inspectedTile !== null || inspectedPlayerId !== null;
   const autoEndTotalMs = gameState.rolledDoublesThisTurn ? 1600 : 4200;
 
   const [autoEndRatio, setAutoEndRatio] = useState(1);
@@ -228,47 +331,82 @@ export function HudOverlay() {
     return () => clearInterval(interval);
   }, [shouldAutoEnd, autoEndTotalMs, gameState.turnCount, gameState.doublesCount]);
 
-  const pTopLeft = gameState.players[0];
-  const pTopRight = gameState.players[1];
-  const pBottomLeft = gameState.players[2];
-  const pBottomRight = gameState.players[3];
+  const cycleCamera = () => {
+    const nextIdx = (CAMERA_CYCLE.indexOf(cameraPreset) + 1) % CAMERA_CYCLE.length;
+    setCameraPreset(CAMERA_CYCLE[nextIdx]);
+  };
+
+  const handleShareLink = async () => {
+    if (!roomCode) return;
+    const res = await shareRoomLink(roomCode);
+    if (res === 'shared' || res === 'copied') {
+      setShareFeedback(res === 'shared' ? 'Link dibagikan' : 'Link tersalin');
+      window.setTimeout(() => setShareFeedback(null), 2000);
+    }
+  };
+
   const isSettingsOrLog = activeDrawer === 'settings' || activeDrawer === 'log';
-  const waitingOtherHuman =
-    mode === 'online' &&
-    gameState.phase !== 'GAME_OVER' &&
+  const inspectedPlayer = inspectedPlayerId
+    ? gameState.players.find((p) => p.id === inspectedPlayerId) ?? null
+    : null;
+
+  const statusLabel = (() => {
+    if (gameState.phase === 'GAME_OVER') return 'Permainan selesai';
+    if (gameState.phase === 'AUCTION') return 'Lelang berlangsung';
+    if (gameState.phase === 'DEBT_RESOLUTION') return 'Pelunasan tagihan';
+    if (!currentPlayer) return '';
+    if (currentPlayer.isBot) return `${currentPlayer.name} berpikir...`;
+    if (mode === 'online' && currentPlayer.id !== localPlayerId) {
+      return gameState.pendingTileAction
+        ? `${currentPlayer.name} memilih properti...`
+        : `Giliran ${currentPlayer.name}`;
+    }
+    if (gameState.phase === 'PRE_ROLL') {
+      return mode === 'pass_and_play' ? `Giliran ${currentPlayer.name}` : 'Giliranmu • Lempar dadu';
+    }
+    if (gameState.pendingTileAction) return 'Pilih beli atau lelang';
+    return 'Giliranmu';
+  })();
+
+  const isMyActiveTurn =
     Boolean(currentPlayer) &&
     !currentPlayer.isBot &&
-    currentPlayer.id !== localPlayerId;
+    (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between safe-hud">
-      {/* TOP ROW: P1 (Top-Left) | Status + Fullscreen + Settings Gear (Top-Center) | P2 (Top-Right) */}
-      <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-        <PlayerCornerCard
-          player={pTopLeft}
-          gameState={gameState}
-          isActive={pTopLeft?.id === currentPlayer?.id}
-          isLocal={mode === 'online' && pTopLeft?.id === localPlayerId}
-          align="left"
-        />
+      {/* TOP BAR: Unified Horizontal Player Roster Strip + Compact Utility Controls */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0">
+            {gameState.players.map((p) => (
+              <PlayerRosterChip
+                key={p.id}
+                player={p}
+                gameState={gameState}
+                isActive={p.id === currentPlayer?.id}
+                isLocal={mode === 'online' && p.id === localPlayerId}
+                onInspect={() => setInspectedPlayerId(p.id)}
+              />
+            ))}
+          </div>
 
-        <div className="pointer-events-auto flex flex-col items-center gap-1 min-w-0">
-          <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
-            <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/92 border-2 border-amber-200 shadow text-[11px] sm:text-xs font-bold text-slate-800 min-w-0">
-              <span className="font-display text-sky-700 shrink-0">
-                R{gameState.round}
-                {gameState.settings.fastMode ? `/${gameState.settings.maxRounds}` : ''}
-              </span>
-              <span className="text-slate-300 shrink-0">•</span>
-              <span className="truncate max-w-[110px] sm:max-w-[160px]">
-                <strong style={{ color: currentPlayer?.color }}>{currentPlayer?.name}</strong>
-              </span>
-              {roomCode && (
-                <span className="hidden sm:inline px-1.5 py-0.2 rounded-md bg-amber-200 text-amber-900 font-display text-[11px] shrink-0">
-                  #{roomCode}
-                </span>
-              )}
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="px-2.5 py-1.5 rounded-full bg-white/92 border-2 border-amber-200 shadow-sm font-display font-bold text-[11px] sm:text-xs text-sky-800 tabular-nums">
+              R{gameState.round}
+              {gameState.settings.fastMode ? `/${gameState.settings.maxRounds}` : ''}
             </div>
+
+            <button
+              type="button"
+              onClick={cycleCamera}
+              aria-label={`Kamera: ${CAMERA_LABELS[cameraPreset]}`}
+              title={`Kamera: ${CAMERA_LABELS[cameraPreset]}`}
+              className="chubby-btn h-9 px-2.5 rounded-full bg-white/95 text-slate-700 border-b-4 border-slate-300 hover:bg-amber-50 shadow flex items-center gap-1 text-[11px] font-display font-bold cursor-pointer"
+            >
+              <CameraIcon />
+              <span className="hidden md:inline">{CAMERA_LABELS[cameraPreset]}</span>
+            </button>
 
             {canFullscreen && (
               <button
@@ -276,7 +414,7 @@ export function HudOverlay() {
                 onClick={() => void toggleFullscreen(true)}
                 aria-label={fsActive ? 'Keluar Layar Penuh' : 'Layar Penuh'}
                 title={fsActive ? 'Keluar Layar Penuh' : 'Layar Penuh'}
-                className={`chubby-btn w-9 h-9 rounded-full flex items-center justify-center border-b-4 shadow cursor-pointer shrink-0 ${
+                className={`chubby-btn w-9 h-9 rounded-full flex items-center justify-center border-b-4 shadow cursor-pointer ${
                   fsActive
                     ? 'bg-sky-500 text-white border-sky-700'
                     : 'bg-white/95 text-slate-700 border-slate-300 hover:bg-sky-50'
@@ -290,8 +428,8 @@ export function HudOverlay() {
               type="button"
               onClick={() => setActiveDrawer(isSettingsOrLog ? 'none' : 'settings')}
               aria-label="Pengaturan & Riwayat"
-              title="Pengaturan & Log"
-              className={`chubby-btn w-9 h-9 rounded-full flex items-center justify-center border-b-4 shadow cursor-pointer shrink-0 ${
+              title="Pengaturan & Riwayat"
+              className={`chubby-btn w-9 h-9 rounded-full flex items-center justify-center border-b-4 shadow cursor-pointer ${
                 isSettingsOrLog
                   ? 'bg-amber-400 text-amber-950 border-amber-600'
                   : 'bg-white/95 text-slate-700 border-slate-300 hover:bg-amber-50'
@@ -300,10 +438,13 @@ export function HudOverlay() {
               <GearIcon />
             </button>
           </div>
+        </div>
 
+        {/* Floating Live Status / Event Ticker (centered, compact, never blocks corners) */}
+        <div className="flex flex-col items-center gap-1">
           {mode === 'online' && netStatus !== 'connected' && (
-            <div className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shadow">
-              🔄 Menghubungkan ulang...
+            <div className="pointer-events-auto px-3 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shadow">
+              Menghubungkan ulang ke room...
             </div>
           )}
 
@@ -311,108 +452,250 @@ export function HudOverlay() {
             <button
               type="button"
               onClick={clearError}
-              className="px-3 py-1 rounded-full bg-rose-500 text-white text-[11px] sm:text-xs font-bold shadow cursor-pointer max-w-[260px] truncate"
+              className="pointer-events-auto px-3 py-1 rounded-full bg-rose-500 text-white text-xs font-bold shadow cursor-pointer max-w-[300px] truncate"
             >
               {errorBanner} (tutup)
             </button>
           )}
-        </div>
 
-        <PlayerCornerCard
-          player={pTopRight}
-          gameState={gameState}
-          isActive={pTopRight?.id === currentPlayer?.id}
-          isLocal={mode === 'online' && pTopRight?.id === localPlayerId}
-          align="right"
-        />
-      </div>
-
-      {/* BOTTOM ROW: P3 (Bottom-Left) | Center Action Dock | P4 (Bottom-Right) */}
-      <div className="flex items-end justify-between gap-1.5 sm:gap-2">
-        <div className={pBottomLeft ? 'flex justify-start' : 'w-0'}>
-          <PlayerCornerCard
-            player={pBottomLeft}
-            gameState={gameState}
-            isActive={pBottomLeft?.id === currentPlayer?.id}
-            isLocal={mode === 'online' && pBottomLeft?.id === localPlayerId}
-            align="left"
-          />
-        </div>
-
-        <div className="pointer-events-auto flex flex-col items-center gap-1.5 mx-auto">
-          {/* Auto-End Turn Progress Bar with instant End button */}
-          {shouldAutoEnd && (
-            <div className="chubby-card rounded-2xl px-3 py-1.5 w-64 max-w-[85vw] flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-700">
-                <span className="truncate">
-                  {isAutoEndPaused
-                    ? '⏸ Dijeda saat menu terbuka'
-                    : gameState.rolledDoublesThisTurn
-                    ? '✨ Angka Kembar! Lempar lagi...'
-                    : '⏱ Giliran selesai otomatis...'}
-                </span>
-                <button
-                  type="button"
-                  onClick={finishTurnNow}
-                  className="chubby-btn px-2 py-0.5 rounded-lg bg-emerald-500 text-white font-display text-[11px] font-bold border-b-2 border-emerald-700 cursor-pointer shrink-0"
-                >
-                  {gameState.rolledDoublesThisTurn ? 'Lempar →' : 'Selesai →'}
-                </button>
-              </div>
-              <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-[width] duration-75 ${
-                    gameState.rolledDoublesThisTurn
-                      ? 'bg-gradient-to-r from-amber-400 to-orange-500'
-                      : 'bg-gradient-to-r from-sky-400 to-emerald-500'
-                  }`}
-                  style={{ width: `${Math.round(autoEndRatio * 100)}%` }}
-                />
-              </div>
+          {turnFlashText && !errorBanner && (
+            <div className="px-4 py-1 rounded-full bg-emerald-500 text-white font-display font-bold text-xs sm:text-sm shadow-lg border-2 border-white/80">
+              {turnFlashText}
             </div>
           )}
 
-          {/* Bottom-Center Utility Buttons & Turn Wait Status */}
-          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+          {!turnFlashText && !errorBanner && latestLog && visibleLogId === latestLog.id && (
+            <button
+              type="button"
+              onClick={() => setActiveDrawer('log')}
+              className={`pointer-events-auto px-3 py-1 rounded-full border text-[11px] sm:text-xs font-bold shadow-sm max-w-[82vw] sm:max-w-md truncate cursor-pointer ${getLogToneClass(
+                latestLog.kind
+              )}`}
+            >
+              {latestLog.message}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* BOTTOM COMMAND DOCK: Leaves bottom-left & bottom-right 3D board corners completely open */}
+      <div className="flex flex-col items-center gap-1.5">
+        {shouldAutoEnd && (
+          <div className="pointer-events-auto chubby-card rounded-2xl px-3 py-1.5 w-64 max-w-[88vw] flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-700">
+              <span className="truncate">
+                {isAutoEndPaused
+                  ? 'Dijeda saat menu terbuka'
+                  : gameState.rolledDoublesThisTurn
+                  ? 'Angka Kembar! Lempar lagi...'
+                  : 'Giliran selesai otomatis...'}
+              </span>
+              <button
+                type="button"
+                onClick={finishTurnNow}
+                className="chubby-btn px-2.5 py-0.5 rounded-lg bg-emerald-500 text-white font-display text-[11px] font-bold border-b-2 border-emerald-700 cursor-pointer shrink-0"
+              >
+                {gameState.rolledDoublesThisTurn ? 'Lempar' : 'Selesai'}
+              </button>
+            </div>
+            <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-[width] duration-75 ${
+                  gameState.rolledDoublesThisTurn
+                    ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                    : 'bg-gradient-to-r from-sky-400 to-emerald-500'
+                }`}
+                style={{ width: `${Math.round(autoEndRatio * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-2 py-1.5 rounded-full bg-amber-50/92 backdrop-blur-md border-2 border-amber-200 shadow-lg max-w-full">
+          {/* Active Turn / Wait Status Pill */}
+          <div className="flex items-center gap-1.5 pl-2 pr-1 min-w-0">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                isMyActiveTurn ? 'animate-pulse' : ''
+              }`}
+              style={{ backgroundColor: currentPlayer?.color ?? '#0EA5E9' }}
+            />
+            <span className="font-display font-bold text-[11px] sm:text-xs text-slate-800 truncate max-w-[140px] sm:max-w-[200px]">
+              {statusLabel}
+            </span>
+          </div>
+
+          <span className="h-5 w-px bg-amber-200 shrink-0" />
+
+          {/* Thumb-friendly Quick Actions */}
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setActiveDrawer(activeDrawer === 'properties' ? 'none' : 'properties')}
-              className="chubby-btn min-h-[38px] px-3 py-2 rounded-2xl bg-white/95 text-slate-800 font-display font-bold text-xs border-b-4 border-slate-300 shadow cursor-pointer"
+              className={`chubby-btn min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full font-display font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                activeDrawer === 'properties'
+                  ? 'bg-sky-500 text-white'
+                  : 'bg-white text-slate-800 border border-slate-200 hover:bg-sky-50'
+              }`}
             >
-              🏠 Properti
+              <HomeIcon />
+              <span>Properti</span>
+              {localOwnedCount > 0 && (
+                <span
+                  className={`px-1.5 rounded-full text-[10px] font-extrabold ${
+                    activeDrawer === 'properties'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-sky-100 text-sky-700'
+                  }`}
+                >
+                  {localOwnedCount}
+                </span>
+              )}
             </button>
+
             <button
               type="button"
               onClick={() => setActiveDrawer(activeDrawer === 'trade' ? 'none' : 'trade')}
-              className="chubby-btn min-h-[38px] px-3 py-2 rounded-2xl bg-white/95 text-slate-800 font-display font-bold text-xs border-b-4 border-slate-300 shadow cursor-pointer"
+              className={`chubby-btn min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full font-display font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                activeDrawer === 'trade'
+                  ? 'bg-sky-500 text-white'
+                  : 'bg-white text-slate-800 border border-slate-200 hover:bg-sky-50'
+              }`}
             >
-              🤝 Trade
+              <SwapIcon />
+              <span>Trade</span>
             </button>
 
-            {currentPlayer?.isBot && gameState.phase !== 'GAME_OVER' && (
-              <div className="px-3 py-2 rounded-2xl bg-slate-900/80 text-white font-display font-bold text-xs shadow-lg">
-                🤖 {getPawnMeta(currentPlayer.pawn).name} berpikir...
-              </div>
-            )}
-
-            {waitingOtherHuman && (
-              <div className="px-3 py-2 rounded-2xl bg-slate-900/80 text-white font-display font-bold text-xs shadow-lg">
-                ⏳ Giliran {currentPlayer.name}...
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveDrawer(activeDrawer === 'log' ? 'none' : 'log')}
+              aria-label="Riwayat Log"
+              title="Riwayat Log"
+              className={`chubby-btn min-h-[36px] w-9 sm:w-auto sm:px-2.5 py-1.5 rounded-full font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer ${
+                activeDrawer === 'log'
+                  ? 'bg-sky-500 text-white'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-sky-50'
+              }`}
+            >
+              <HistoryIcon />
+              <span className="hidden sm:inline">Log</span>
+            </button>
           </div>
         </div>
-
-        <div className={pBottomRight ? 'flex justify-end' : 'w-0'}>
-          <PlayerCornerCard
-            player={pBottomRight}
-            gameState={gameState}
-            isActive={pBottomRight?.id === currentPlayer?.id}
-            isLocal={mode === 'online' && pBottomRight?.id === localPlayerId}
-            align="right"
-          />
-        </div>
       </div>
+
+      {/* Player Inspector Popover (tap any player chip in top strip) */}
+      {inspectedPlayer && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-slate-900/35 p-3"
+          onClick={() => setInspectedPlayerId(null)}
+        >
+          <div
+            className="chubby-card rounded-3xl max-w-md w-full max-h-[88dvh] overflow-y-auto p-4 flex flex-col gap-3 text-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white font-display font-bold text-sm border-2 border-white shadow"
+                  style={{ backgroundColor: inspectedPlayer.color }}
+                >
+                  {inspectedPlayer.name.slice(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="font-display text-base font-bold text-slate-900 truncate">
+                      {inspectedPlayer.name}
+                    </h3>
+                    {inspectedPlayer.isBot && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-200 text-[10px] font-extrabold">
+                        BOT
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs font-bold text-slate-500 truncate">
+                    {getPawnMeta(inspectedPlayer.pawn).name} • Di {getTile(inspectedPlayer.position).name}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedPlayerId(null)}
+                className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer shrink-0"
+              >
+                Tutup
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2 rounded-2xl bg-white border border-amber-200">
+                <div className="text-[10px] font-extrabold uppercase text-slate-400">Kas</div>
+                <div className="font-display font-bold text-sm text-emerald-700">
+                  {formatRupiah(inspectedPlayer.cash)}
+                </div>
+              </div>
+              <div className="p-2 rounded-2xl bg-white border border-amber-200">
+                <div className="text-[10px] font-extrabold uppercase text-slate-400">Net Worth</div>
+                <div className="font-display font-bold text-sm text-sky-700">
+                  {formatRupiah(calculateNetWorth(gameState, inspectedPlayer.id))}
+                </div>
+              </div>
+              <div className="p-2 rounded-2xl bg-white border border-amber-200">
+                <div className="text-[10px] font-extrabold uppercase text-slate-400">Bebas Sel</div>
+                <div className="font-display font-bold text-sm text-amber-700">
+                  {inspectedPlayer.jailFreeCards} kartu
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-extrabold uppercase text-slate-500 mb-1.5">
+                Properti Dimiliki ({getPlayerProperties(gameState, inspectedPlayer.id).length})
+              </div>
+              {getPlayerProperties(gameState, inspectedPlayer.id).length === 0 ? (
+                <div className="text-xs font-bold text-slate-400 py-3 text-center bg-white/70 rounded-xl border border-slate-200">
+                  Belum memiliki properti.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {getPlayerProperties(gameState, inspectedPlayer.id).map((tileIdx) => {
+                    const tile = getTile(tileIdx);
+                    const prop = gameState.properties[tileIdx];
+                    return (
+                      <button
+                        key={tileIdx}
+                        type="button"
+                        onClick={() => {
+                          setInspectedPlayerId(null);
+                          setInspectedTile(tileIdx);
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800 hover:border-sky-400 cursor-pointer"
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#475569',
+                          }}
+                        />
+                        <span>{tile.shortName}</span>
+                        {prop.mortgaged ? (
+                          <span className="text-[10px] font-extrabold text-slate-400">(Gadai)</span>
+                        ) : prop.houses === 5 ? (
+                          <span className="text-[10px] font-extrabold text-rose-600">Hotel</span>
+                        ) : prop.houses > 0 ? (
+                          <span className="text-[10px] font-extrabold text-emerald-700">
+                            {prop.houses}R
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Unified Settings & Log Popover Modal */}
       {isSettingsOrLog && (
@@ -435,7 +718,7 @@ export function HudOverlay() {
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  ⚙️ Pengaturan
+                  Pengaturan
                 </button>
                 <button
                   type="button"
@@ -446,7 +729,7 @@ export function HudOverlay() {
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  📜 Riwayat Log
+                  Riwayat Log
                 </button>
               </div>
               <button
@@ -454,16 +737,25 @@ export function HudOverlay() {
                 onClick={() => setActiveDrawer('none')}
                 className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer"
               >
-                Tutup ✕
+                Tutup
               </button>
             </div>
 
             {activeDrawer === 'settings' ? (
               <div className="space-y-2.5">
                 {roomCode && (
-                  <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold">
-                    <span className="text-slate-600">Kode Room</span>
-                    <span className="font-display tracking-widest text-amber-900">#{roomCode}</span>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold">
+                    <div>
+                      <span className="text-slate-500 mr-1.5">Room</span>
+                      <span className="font-display tracking-widest text-amber-900">#{roomCode}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleShareLink}
+                      className="chubby-btn px-2.5 py-1 rounded-lg bg-sky-500 text-white font-display text-[11px] font-bold cursor-pointer"
+                    >
+                      {shareFeedback ?? 'Bagikan Link'}
+                    </button>
                   </div>
                 )}
 
@@ -501,14 +793,14 @@ export function HudOverlay() {
                     onClick={toggleSoundMuted}
                     className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-white text-slate-800 font-display font-bold text-xs border-2 border-slate-200 border-b-4 cursor-pointer"
                   >
-                    {soundMuted ? '🔇 Suara: Bisu' : '🔊 Suara: Aktif'}
+                    {soundMuted ? 'Suara: Bisu' : 'Suara: Aktif'}
                   </button>
                   <button
                     type="button"
                     onClick={toggleLowQuality}
                     className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-white text-slate-800 font-display font-bold text-xs border-2 border-slate-200 border-b-4 cursor-pointer"
                   >
-                    {lowQuality ? '⚡ Grafis: Hemat' : '✨ Grafis: HD'}
+                    {lowQuality ? 'Grafis: Hemat' : 'Grafis: HD'}
                   </button>
                 </div>
 
@@ -518,20 +810,20 @@ export function HudOverlay() {
                     onClick={() => void toggleFullscreen(true)}
                     className="chubby-btn w-full min-h-[38px] py-2 px-3 rounded-xl bg-sky-500 text-white font-display font-bold text-xs border-b-4 border-sky-700 cursor-pointer"
                   >
-                    {fsActive ? '🗗 Keluar Layar Penuh' : '⛶ Masuk Layar Penuh (Fullscreen)'}
+                    {fsActive ? 'Keluar Layar Penuh' : 'Masuk Layar Penuh (Fullscreen)'}
                   </button>
                 )}
 
                 <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-amber-200">
                   <span className="text-[11px] sm:text-xs font-bold text-slate-500">
-                    Bank: 🏠 {gameState.housesRemaining} | 🏨 {gameState.hotelsRemaining}
+                    Bank: {gameState.housesRemaining} Rumah • {gameState.hotelsRemaining} Hotel
                   </span>
                   <button
                     type="button"
                     onClick={leaveToLobby}
                     className="chubby-btn min-h-[36px] py-2 px-4 rounded-xl bg-rose-500 text-white font-display font-bold text-xs border-b-4 border-rose-700 cursor-pointer"
                   >
-                    🚪 Keluar Room
+                    Keluar Room
                   </button>
                 </div>
               </div>

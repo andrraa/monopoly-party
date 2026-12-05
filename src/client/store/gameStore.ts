@@ -22,6 +22,7 @@ import {
   savePlayerPawn,
   saveSession,
 } from './netClient';
+import { parseRoomCodeFromUrl, syncRoomUrl } from '../utils/roomUrl';
 
 export type PlayMode = 'solo' | 'pass_and_play' | 'online';
 export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log' | 'settings';
@@ -33,6 +34,7 @@ interface GameStoreState {
   localPlayerId: string | null;
   hostPlayerId: string | null;
   roomCode: string | null;
+  inviteRoomCode: string | null;
   netStatus: 'disconnected' | 'connecting' | 'connected';
   errorBanner: string | null;
   cameraPreset: CameraPreset;
@@ -53,6 +55,7 @@ interface GameStoreState {
   setDiceAnimating: (animating: boolean) => void;
   setPawnAnimating: (animating: boolean) => void;
   clearError: () => void;
+  clearInviteRoomCode: () => void;
 
   startLocalGame: (
     mode: 'solo' | 'pass_and_play',
@@ -189,6 +192,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     localPlayerId: 'p1',
     hostPlayerId: 'p1',
     roomCode: null,
+    inviteRoomCode: parseRoomCodeFromUrl(),
     netStatus: 'disconnected',
     errorBanner: null,
     cameraPreset: 'diorama',
@@ -220,6 +224,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (!pawnAnimating) scheduleLocalBotStep();
     },
     clearError: () => set({ errorBanner: null }),
+    clearInviteRoomCode: () => {
+      syncRoomUrl(null);
+      set({ inviteRoomCode: null, errorBanner: null });
+    },
 
     startLocalGame: (mode, seats, settings) => {
       clearBotTimer();
@@ -266,9 +274,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         playerId: string;
         sessionToken: string;
       };
+      syncRoomUrl(data.roomCode);
       set({
         mode: 'online',
         roomCode: data.roomCode,
+        inviteRoomCode: null,
         localPlayerId: data.playerId,
         hostPlayerId: data.playerId,
       });
@@ -288,21 +298,34 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       const token = crypto.randomUUID();
       const session = { roomCode, playerId: '', sessionToken: token };
-      set({ mode: 'online', roomCode, localPlayerId: null, hostPlayerId: null });
+      syncRoomUrl(roomCode);
+      set({ mode: 'online', roomCode, inviteRoomCode: null, localPlayerId: null, hostPlayerId: null });
       ensureNetClient().connect(session, playerName, pawn);
     },
 
     tryRestoreOnlineSession: async () => {
+      const urlCode = parseRoomCodeFromUrl();
       const saved = loadSavedSession();
-      if (!saved) return;
+      if (!saved) {
+        if (urlCode) set({ inviteRoomCode: urlCode });
+        return;
+      }
+      // If user opened a different room invite URL, show invite flow instead of restoring an old room
+      if (urlCode && saved.roomCode !== urlCode) {
+        set({ inviteRoomCode: urlCode });
+        return;
+      }
       const check = await fetch(apiUrl(`/api/rooms/${saved.roomCode}`)).catch(() => null);
       if (!check || !check.ok) {
         saveSession(null);
+        if (urlCode) set({ inviteRoomCode: urlCode });
         return;
       }
+      syncRoomUrl(saved.roomCode);
       set({
         mode: 'online',
         roomCode: saved.roomCode,
+        inviteRoomCode: null,
         localPlayerId: saved.playerId || null,
       });
       ensureNetClient().connect(saved, loadSavedPlayerName(), loadSavedPlayerPawn());
@@ -324,6 +347,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     leaveToLobby: () => {
       clearBotTimer();
       netClient?.leaveAndDisconnect();
+      syncRoomUrl(null);
       set({
         screen: 'lobby',
         mode: 'solo',
@@ -335,6 +359,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         localPlayerId: 'p1',
         hostPlayerId: 'p1',
         roomCode: null,
+        inviteRoomCode: null,
         netStatus: 'disconnected',
         errorBanner: null,
         activeDrawer: 'none',

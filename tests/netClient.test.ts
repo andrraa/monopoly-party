@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OnlineRoomClient, apiUrl, generateRandomPlayerName, wsUrl } from '../src/client/store/netClient';
+import { buildRoomShareUrl, parseRoomCodeFromUrl } from '../src/client/utils/roomUrl';
 
 describe('netClient URL & profile helpers', () => {
   it('uses relative API path when base URL is empty', () => {
@@ -24,6 +25,17 @@ describe('netClient URL & profile helpers', () => {
       expect(name.length).toBeGreaterThanOrEqual(4);
       expect(name.length).toBeLessThanOrEqual(16);
     }
+  });
+
+  it('parses room codes from /room/:code and ?room=:code URLs and builds share URLs', () => {
+    expect(parseRoomCodeFromUrl('/room/ab12cd', '')).toBe('AB12CD');
+    expect(parseRoomCodeFromUrl('/room/XY98ZW/', '')).toBe('XY98ZW');
+    expect(parseRoomCodeFromUrl('/', '?room=mn45op')).toBe('MN45OP');
+    expect(parseRoomCodeFromUrl('/', '?room=bad!code')).toBeNull();
+    expect(parseRoomCodeFromUrl('/other/path', '')).toBeNull();
+    expect(buildRoomShareUrl('ab12cd', 'https://monopoly-party.vercel.app/')).toBe(
+      'https://monopoly-party.vercel.app/room/AB12CD'
+    );
   });
 
   it('notifies onSession on SESSION packet and sends LEAVE_ROOM on leaveAndDisconnect', () => {

@@ -4,6 +4,7 @@ import type { BotDifficulty, LobbySeatConfig, PawnId } from '@shared/types/game'
 import { PAWN_ASSETS } from '../assets/manifest';
 import { useGameStore } from '../store/gameStore';
 import {
+  apiUrl,
   generateRandomPlayerName,
   loadSavedPlayerName,
   loadSavedPlayerPawn,
@@ -17,19 +18,30 @@ import {
   toggleFullscreen,
   tryMobileAutoFullscreen,
 } from '../utils/fullscreen';
+import { shareRoomLink } from '../utils/roomUrl';
 
 type TabMode = 'solo' | 'pass_and_play' | 'online';
+
+type InviteStatus =
+  | { state: 'idle' }
+  | { state: 'checking' }
+  | { state: 'ready'; playerCount: number }
+  | { state: 'full' }
+  | { state: 'started' }
+  | { state: 'not_found' };
 
 export function LobbyScreen() {
   const {
     mode,
     gameState,
     roomCode,
+    inviteRoomCode,
     localPlayerId,
     hostPlayerId,
     netStatus,
     errorBanner,
     clearError,
+    clearInviteRoomCode,
     startLocalGame,
     createOnlineRoom,
     joinOnlineRoom,
@@ -41,13 +53,14 @@ export function LobbyScreen() {
     leaveToLobby,
   } = useGameStore();
 
-  const [tab, setTab] = useState<TabMode>(mode);
+  const [tab, setTab] = useState<TabMode>(() => (inviteRoomCode ? 'online' : mode));
   const [fastMode, setFastMode] = useState(false);
   const [onlineName, setOnlineName] = useState<string>(() => loadSavedPlayerName());
   const [onlinePawn, setOnlinePawn] = useState<PawnId>(() => loadSavedPlayerPawn() as PawnId);
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => inviteRoomCode ?? '');
   const [busy, setBusy] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [inviteStatus, setInviteStatus] = useState<InviteStatus>({ state: 'idle' });
   const [fsActive, setFsActive] = useState(() => isFullscreen());
   const canFullscreen = isFullscreenSupported();
 
@@ -66,6 +79,45 @@ export function LobbyScreen() {
   ]);
 
   useEffect(() => subscribeFullscreenChange(setFsActive), []);
+
+  useEffect(() => {
+    if (!inviteRoomCode || (mode === 'online' && roomCode)) {
+      setInviteStatus({ state: 'idle' });
+      return;
+    }
+    setTab('online');
+    setJoinCode(inviteRoomCode);
+    setInviteStatus({ state: 'checking' });
+
+    let cancelled = false;
+    fetch(apiUrl(`/api/rooms/${inviteRoomCode}`))
+      .then(async (res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setInviteStatus({ state: 'not_found' });
+          return;
+        }
+        const data = (await res.json()) as {
+          phase?: string;
+          playerCount?: number;
+        };
+        if (cancelled) return;
+        if (data.phase && data.phase !== 'LOBBY') {
+          setInviteStatus({ state: 'started' });
+        } else if ((data.playerCount ?? 0) >= 4) {
+          setInviteStatus({ state: 'full' });
+        } else {
+          setInviteStatus({ state: 'ready', playerCount: data.playerCount ?? 1 });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInviteStatus({ state: 'not_found' });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteRoomCode, mode, roomCode]);
 
   const handleTabChange = (nextTab: TabMode) => {
     setTab(nextTab);
@@ -166,12 +218,23 @@ export function LobbyScreen() {
     setBusy(false);
   };
 
+  const showShareFeedback = (text: string) => {
+    setShareFeedback(text);
+    window.setTimeout(() => setShareFeedback(null), 2000);
+  };
+
+  const handleShareRoomLink = async () => {
+    if (!roomCode) return;
+    const result = await shareRoomLink(roomCode);
+    if (result === 'shared') showShareFeedback('Link dibagikan');
+    else if (result === 'copied') showShareFeedback('Link tersalin');
+  };
+
   const handleCopyRoomCode = async () => {
     if (!roomCode) return;
     try {
       await navigator.clipboard.writeText(roomCode);
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 1800);
+      showShareFeedback('Kode tersalin');
     } catch {
       // clipboard unavailable
     }
@@ -179,6 +242,13 @@ export function LobbyScreen() {
 
   const isInOnlineLobby = mode === 'online' && Boolean(roomCode);
   const isHost = Boolean(localPlayerId) && localPlayerId === hostPlayerId;
+  const isInviteFlow = Boolean(inviteRoomCode) && !isInOnlineLobby;
+  const inviteJoinDisabled =
+    busy ||
+    inviteStatus.state === 'checking' ||
+    inviteStatus.state === 'not_found' ||
+    inviteStatus.state === 'started' ||
+    inviteStatus.state === 'full';
 
   return (
     <div className="relative w-full h-[100dvh] bg-gradient-to-br from-sky-400 via-cyan-300 to-amber-200 flex items-center justify-center safe-hud overflow-hidden">
@@ -337,39 +407,91 @@ export function LobbyScreen() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div className="p-2 sm:p-2.5 rounded-2xl bg-sky-50 border-2 border-sky-200 flex flex-col justify-between gap-2">
-                    <div className="text-[11px] sm:text-xs font-bold text-sky-900 leading-snug">
-                      Buat room baru &amp; bagikan kode ke temanmu
+                {isInviteFlow ? (
+                  <div className="p-2.5 sm:p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                          Undangan Room
+                        </div>
+                        <div className="font-display text-base sm:text-lg font-bold tracking-widest text-slate-900">
+                          #{inviteRoomCode}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearInviteRoomCode();
+                          setJoinCode('');
+                        }}
+                        className="px-2.5 py-1 min-h-[30px] rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
+                      >
+                        Room Lain
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleCreateRoom}
-                      className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-display font-bold text-xs sm:text-sm border-b-4 border-sky-700 cursor-pointer disabled:opacity-50"
-                    >
-                      {busy ? 'Membuat...' : 'Buat Room'}
-                    </button>
-                  </div>
 
-                  <div className="p-2 sm:p-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex flex-col justify-between gap-2">
-                    <input
-                      value={joinCode}
-                      maxLength={6}
-                      onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      placeholder="KODE ROOM"
-                      className="w-full px-2 py-1.5 min-h-[36px] rounded-xl border-2 border-emerald-300 font-display font-bold text-center tracking-widest uppercase text-xs sm:text-sm bg-white"
-                    />
+                    <div
+                      className={`text-xs font-bold px-2.5 py-1.5 rounded-xl ${
+                        inviteStatus.state === 'ready'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : inviteStatus.state === 'checking'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {inviteStatus.state === 'checking' && 'Memeriksa status room...'}
+                      {inviteStatus.state === 'ready' &&
+                        `${inviteStatus.playerCount}/4 pemain menunggu di lobby. Siap bergabung!`}
+                      {inviteStatus.state === 'full' && 'Room ini sudah penuh (4/4 pemain).'}
+                      {inviteStatus.state === 'started' && 'Permainan di room ini sudah dimulai.'}
+                      {inviteStatus.state === 'not_found' &&
+                        'Room tidak ditemukan atau sudah berakhir.'}
+                    </div>
+
                     <button
                       type="button"
-                      disabled={busy || joinCode.trim().length < 4}
+                      disabled={inviteJoinDisabled}
                       onClick={handleJoinRoom}
-                      className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-xs sm:text-sm border-b-4 border-emerald-700 cursor-pointer disabled:opacity-50"
+                      className="chubby-btn w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-sm sm:text-base border-b-4 border-emerald-700 cursor-pointer disabled:opacity-45"
                     >
-                      Gabung Room
+                      {busy ? 'Bergabung...' : `Gabung ke Room #${inviteRoomCode}`}
                     </button>
                   </div>
-                </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="p-2 sm:p-2.5 rounded-2xl bg-sky-50 border-2 border-sky-200 flex flex-col justify-between gap-2">
+                      <div className="text-[11px] sm:text-xs font-bold text-sky-900 leading-snug">
+                        Buat room baru &amp; bagikan link ke temanmu
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleCreateRoom}
+                        className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-display font-bold text-xs sm:text-sm border-b-4 border-sky-700 cursor-pointer disabled:opacity-50"
+                      >
+                        {busy ? 'Membuat...' : 'Buat Room'}
+                      </button>
+                    </div>
+
+                    <div className="p-2 sm:p-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex flex-col justify-between gap-2">
+                      <input
+                        value={joinCode}
+                        maxLength={6}
+                        onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                        placeholder="KODE ROOM"
+                        className="w-full px-2 py-1.5 min-h-[36px] rounded-xl border-2 border-emerald-300 font-display font-bold text-center tracking-widest uppercase text-xs sm:text-sm bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || joinCode.trim().length < 4}
+                        onClick={handleJoinRoom}
+                        className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-xs sm:text-sm border-b-4 border-emerald-700 cursor-pointer disabled:opacity-50"
+                      >
+                        Gabung Room
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 text-center shrink-0">
                 Bisa campur pemain online &amp; Bot di dalam room yang sama!
@@ -380,15 +502,20 @@ export function LobbyScreen() {
               <div className="min-h-0 flex flex-col flex-1 overflow-hidden">
                 <div className="flex items-center justify-between gap-1.5 flex-wrap shrink-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="px-2.5 py-1 rounded-xl bg-amber-200 text-amber-950 font-display font-bold tracking-widest text-sm sm:text-base">
-                      {roomCode}
-                    </span>
                     <button
                       type="button"
                       onClick={handleCopyRoomCode}
-                      className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[11px] cursor-pointer"
+                      title="Salin kode room"
+                      className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-amber-200 text-amber-950 font-display font-bold tracking-widest text-sm sm:text-base cursor-pointer"
                     >
-                      {copiedCode ? '✓ Tersalin' : '📋 Salin'}
+                      #{roomCode}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleShareRoomLink}
+                      className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-sky-500 text-white border-b-2 border-sky-700 font-display font-bold text-xs cursor-pointer"
+                    >
+                      {shareFeedback ?? 'Bagikan Link'}
                     </button>
                     <span
                       className={`text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full ${

@@ -40,3 +40,11 @@
   padding-bottom: max(6px, env(safe-area-inset-bottom));
   padding-left: max(8px, env(safe-area-inset-left));
 }
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
