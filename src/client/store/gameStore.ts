@@ -12,7 +12,7 @@ import type {
 } from '@shared/types/game';
 import type { CameraPreset } from '../scene/GameCanvas';
 import { audioManager } from './audioManager';
-import { OnlineRoomClient, loadSavedSession, saveSession } from './netClient';
+import { OnlineRoomClient, apiUrl, loadSavedSession, saveSession } from './netClient';
 
 export type PlayMode = 'solo' | 'pass_and_play' | 'online';
 export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log' | 'settings';
@@ -234,7 +234,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     createOnlineRoom: async (playerName, pawn, fastMode) => {
       audioManager.unlock();
       set({ errorBanner: null });
-      const res = await fetch('/api/rooms', {
+      const res = await fetch(apiUrl('/api/rooms'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerName, pawn, fastMode }),
@@ -262,7 +262,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       audioManager.unlock();
       const roomCode = rawCode.trim().toUpperCase();
       set({ errorBanner: null });
-      const check = await fetch(`/api/rooms/${roomCode}`);
+      const check = await fetch(apiUrl(`/api/rooms/${roomCode}`));
       if (!check.ok) {
         set({ errorBanner: 'Room tidak ditemukan atau sudah berakhir.' });
         return;
@@ -276,7 +276,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     tryRestoreOnlineSession: async () => {
       const saved = loadSavedSession();
       if (!saved) return;
-      const check = await fetch(`/api/rooms/${saved.roomCode}`).catch(() => null);
+      const check = await fetch(apiUrl(`/api/rooms/${saved.roomCode}`)).catch(() => null);
       if (!check || !check.ok) {
         saveSession(null);
         return;

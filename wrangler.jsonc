@@ -4,10 +4,8 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2025-07-18",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": {
-    "directory": "./dist/client",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application"
+  "vars": {
+    "ALLOWED_ORIGINS": "https://monopoly-party.vercel.app,http://localhost:5173,http://127.0.0.1:5173"
   },
   "durable_objects": {
     "bindings": [

@@ -11,7 +11,7 @@
     "test": "vitest run tests/engine.test.ts",
     "test:sim": "vitest run tests/botSimulation.test.ts",
     "test:all": "vitest run",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

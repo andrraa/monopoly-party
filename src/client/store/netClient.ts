@@ -33,6 +33,26 @@ export function saveSession(session: OnlineSession | null) {
   }
 }
 
+function normalizeBaseUrl(base?: string): string {
+  return (base ?? '').trim().replace(/\/+$/, '');
+}
+
+export function apiUrl(path: string, base: string | undefined = import.meta.env.VITE_API_BASE_URL): string {
+  const normalized = normalizeBaseUrl(base);
+  return normalized ? `${normalized}${path}` : path;
+}
+
+export function wsUrl(path: string, base: string | undefined = import.meta.env.VITE_API_BASE_URL): string {
+  const normalized = normalizeBaseUrl(base);
+  if (normalized) {
+    const url = new URL(`${normalized}${path}`);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return url.toString();
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${path}`;
+}
+
 export class OnlineRoomClient {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
@@ -59,8 +79,7 @@ export class OnlineRoomClient {
     this.cleanupTimers();
     this.callbacks.onStatus('connecting');
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws/${this.session.roomCode}`;
+    const url = wsUrl(`/ws/${this.session.roomCode}`);
     const ws = new WebSocket(url);
     this.ws = ws;
 
