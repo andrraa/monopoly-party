@@ -19,9 +19,9 @@ export function DiceRollControl() {
   const canControlCurrent =
     !diceAnimating &&
     !pawnAnimating &&
-    currentPlayer &&
+    Boolean(currentPlayer) &&
     !currentPlayer.isBot &&
-    (mode !== 'online' || currentPlayer.id === localPlayerId);
+    (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
 
   const visible =
     canControlCurrent &&
@@ -165,14 +165,18 @@ export function DiceRollControl() {
           type="button"
           onPointerDown={startCharging}
           onPointerUp={releaseRoll}
-          onPointerCancel={releaseRoll}
+          onPointerCancel={stopChargeLoop}
           className={`chubby-btn min-w-[144px] py-2.5 px-4 rounded-2xl text-white font-display font-bold text-sm border-b-4 shadow-xl cursor-pointer select-none touch-none ${
             isCharging
               ? 'bg-amber-500 border-amber-700 scale-95'
               : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-700'
           }`}
         >
-          {isCharging ? '⚡ LEPAS DADU!' : '🎲 TAHAN & KOCOK'}
+          {isCharging
+            ? '⚡ LEPAS DADU!'
+            : mode === 'pass_and_play'
+            ? `🎲 ${currentPlayer.name}: KOCOK`
+            : '🎲 TAHAN & KOCOK'}
         </button>
       </div>
     </div>

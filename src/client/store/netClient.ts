@@ -8,12 +8,70 @@ export interface OnlineSession {
 }
 
 export type NetCallbacks = {
+  onSession: (session: OnlineSession) => void;
   onState: (state: GameState, hostPlayerId: string) => void;
   onError: (message: string) => void;
   onStatus: (status: 'connecting' | 'connected' | 'disconnected') => void;
 };
 
 const STORAGE_KEY = 'monopoly_party_online_session';
+const PROFILE_NAME_KEY = 'monopoly_party_player_name';
+const PROFILE_PAWN_KEY = 'monopoly_party_player_pawn';
+
+const RANDOM_NAME_PREFIXES = [
+  'Sultan',
+  'Juragan',
+  'Taipan',
+  'Garuda',
+  'Komodo',
+  'Nusantara',
+  'Raja',
+  'Jawara',
+];
+
+export function generateRandomPlayerName(): string {
+  const prefix = RANDOM_NAME_PREFIXES[Math.floor(Math.random() * RANDOM_NAME_PREFIXES.length)];
+  const num = Math.floor(10 + Math.random() * 90);
+  return `${prefix}${num}`;
+}
+
+export function loadSavedPlayerName(): string {
+  try {
+    const saved = localStorage.getItem(PROFILE_NAME_KEY)?.trim();
+    if (saved) return saved.slice(0, 16);
+    const generated = generateRandomPlayerName();
+    localStorage.setItem(PROFILE_NAME_KEY, generated);
+    return generated;
+  } catch {
+    return generateRandomPlayerName();
+  }
+}
+
+export function savePlayerName(name: string) {
+  const clean = name.trim().slice(0, 16);
+  if (!clean) return;
+  try {
+    localStorage.setItem(PROFILE_NAME_KEY, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSavedPlayerPawn(): string {
+  try {
+    return localStorage.getItem(PROFILE_PAWN_KEY) || 'komodo';
+  } catch {
+    return 'komodo';
+  }
+}
+
+export function savePlayerPawn(pawn: string) {
+  try {
+    localStorage.setItem(PROFILE_PAWN_KEY, pawn);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadSavedSession(): OnlineSession | null {
   try {
@@ -84,6 +142,7 @@ export class OnlineRoomClient {
     this.ws = ws;
 
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.callbacks.onStatus('connected');
       this.send({
         type: 'JOIN_ROOM',
@@ -98,6 +157,7 @@ export class OnlineRoomClient {
     };
 
     ws.onmessage = (event) => {
+      if (this.ws !== ws) return;
       try {
         const msg = JSON.parse(event.data as string);
         if (msg.type === 'SESSION' && msg.sessionToken && msg.playerId && this.session) {
@@ -107,6 +167,7 @@ export class OnlineRoomClient {
             sessionToken: msg.sessionToken,
           };
           saveSession(this.session);
+          this.callbacks.onSession(this.session);
         } else if (msg.type === 'STATE' && msg.state) {
           this.callbacks.onState(msg.state as GameState, msg.hostPlayerId as string);
         } else if (msg.type === 'ERROR' && msg.message) {
@@ -117,15 +178,28 @@ export class OnlineRoomClient {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      if (this.ws !== ws) return;
       this.cleanupTimers();
       this.callbacks.onStatus('disconnected');
+      const terminalClose =
+        event.code === 1000 &&
+        (event.reason === 'Removed by host' ||
+          event.reason === 'Room closed' ||
+          event.reason === 'Left room');
+      if (terminalClose) {
+        this.closedManually = true;
+        this.session = null;
+        saveSession(null);
+        return;
+      }
       if (!this.closedManually && this.session) {
         this.reconnectTimer = window.setTimeout(() => this.openSocket(), 1800);
       }
     };
 
     ws.onerror = () => {
+      if (this.ws !== ws) return;
       ws.close();
     };
   }
@@ -133,6 +207,27 @@ export class OnlineRoomClient {
   send(msg: ClientWsMessage) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  leaveAndDisconnect() {
+    this.closedManually = true;
+    this.cleanupTimers();
+    const sock = this.ws;
+    this.ws = null;
+    this.session = null;
+    saveSession(null);
+    if (sock) {
+      if (sock.readyState === WebSocket.OPEN) {
+        sock.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
+        window.setTimeout(() => {
+          if (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING) {
+            sock.close(1000, 'Left room');
+          }
+        }, 150);
+      } else {
+        sock.close();
+      }
     }
   }
 

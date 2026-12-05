@@ -16,16 +16,16 @@ export function AuctionModal() {
     : null;
 
   const canBid =
-    activeBidder &&
-    !activeBidder.isBot &&
-    (mode !== 'online' || activeBidder.id === localPlayerId);
+    Boolean(activeBidder) &&
+    !activeBidder!.isBot &&
+    (mode !== 'online' || (Boolean(localPlayerId) && activeBidder!.id === localPlayerId));
 
   const minBid = auction.currentBid === 0 ? 10 : auction.currentBid + 10;
   const increments = [10, 50, 100];
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-4">
-      <div className="chubby-card rounded-3xl max-w-lg w-full p-4 grid grid-cols-12 gap-3 text-slate-800">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-3">
+      <div className="chubby-card rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-3.5 sm:p-4 grid grid-cols-12 gap-3 text-slate-800">
         {/* Left: Auctioned Tile Info */}
         <div className="col-span-5 flex flex-col justify-between rounded-2xl bg-white border-2 border-amber-200 overflow-hidden">
           <div
@@ -71,7 +71,7 @@ export function AuctionModal() {
             </div>
           </div>
 
-          {canBid ? (
+          {canBid && activeBidder ? (
             <div className="space-y-2">
               <div className="grid grid-cols-3 gap-1.5">
                 {increments.map((inc) => {

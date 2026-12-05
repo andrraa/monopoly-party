@@ -12,7 +12,16 @@ import type {
 } from '@shared/types/game';
 import type { CameraPreset } from '../scene/GameCanvas';
 import { audioManager } from './audioManager';
-import { OnlineRoomClient, apiUrl, loadSavedSession, saveSession } from './netClient';
+import {
+  OnlineRoomClient,
+  apiUrl,
+  loadSavedPlayerName,
+  loadSavedPlayerPawn,
+  loadSavedSession,
+  savePlayerName,
+  savePlayerPawn,
+  saveSession,
+} from './netClient';
 
 export type PlayMode = 'solo' | 'pass_and_play' | 'online';
 export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log' | 'settings';
@@ -138,10 +147,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   function ensureNetClient(): OnlineRoomClient {
     if (!netClient) {
       netClient = new OnlineRoomClient({
+        onSession: (session) => {
+          set({ localPlayerId: session.playerId });
+        },
         onState: (nextState, hostPlayerId) => {
           const prev = get().gameState;
           const prevLastLogId = prev.logs[prev.logs.length - 1]?.id ?? 0;
           const rolledNow =
+            prevLastLogId > 0 &&
             Boolean(nextState.lastDice) &&
             nextState.logs.some(
               (l) => l.id > prevLastLogId && l.message.includes('melempar dadu')
@@ -152,12 +165,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           if (nextState.phase === 'GAME_OVER' && prev.phase !== 'GAME_OVER') {
             audioManager.play('win');
           }
+          const isTerminalOrLobby = nextState.phase === 'LOBBY' || nextState.phase === 'GAME_OVER';
           set((s) => ({
             gameState: nextState,
             hostPlayerId,
             screen: nextState.phase === 'LOBBY' ? 'lobby' : 'game',
             rollSeq: rolledNow ? s.rollSeq + 1 : s.rollSeq,
-            diceAnimating: rolledNow ? true : s.diceAnimating,
+            diceAnimating: isTerminalOrLobby ? false : rolledNow ? true : s.diceAnimating,
+            pawnAnimating: isTerminalOrLobby ? false : s.pawnAnimating,
           }));
         },
         onError: (message) => set({ errorBanner: message }),
@@ -233,6 +248,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     createOnlineRoom: async (playerName, pawn, fastMode) => {
       audioManager.unlock();
+      savePlayerName(playerName);
+      savePlayerPawn(pawn);
       set({ errorBanner: null });
       const res = await fetch(apiUrl('/api/rooms'), {
         method: 'POST',
@@ -260,6 +277,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     joinOnlineRoom: async (rawCode, playerName, pawn) => {
       audioManager.unlock();
+      savePlayerName(playerName);
+      savePlayerPawn(pawn);
       const roomCode = rawCode.trim().toUpperCase();
       set({ errorBanner: null });
       const check = await fetch(apiUrl(`/api/rooms/${roomCode}`));
@@ -269,7 +288,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       const token = crypto.randomUUID();
       const session = { roomCode, playerId: '', sessionToken: token };
-      set({ mode: 'online', roomCode });
+      set({ mode: 'online', roomCode, localPlayerId: null, hostPlayerId: null });
       ensureNetClient().connect(session, playerName, pawn);
     },
 
@@ -281,8 +300,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         saveSession(null);
         return;
       }
-      set({ mode: 'online', roomCode: saved.roomCode, localPlayerId: saved.playerId });
-      ensureNetClient().connect(saved, 'Pemain', 'komodo');
+      set({
+        mode: 'online',
+        roomCode: saved.roomCode,
+        localPlayerId: saved.playerId || null,
+      });
+      ensureNetClient().connect(saved, loadSavedPlayerName(), loadSavedPlayerPawn());
     },
 
     addOnlineBot: (difficulty) => {
@@ -300,12 +323,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     leaveToLobby: () => {
       clearBotTimer();
-      netClient?.disconnect();
+      netClient?.leaveAndDisconnect();
       set({
         screen: 'lobby',
         mode: 'solo',
+        gameState: createInitialGameState(DEFAULT_SEATS, {
+          fastMode: false,
+          maxRounds: 25,
+          turnTimerSec: 30,
+        }),
+        localPlayerId: 'p1',
+        hostPlayerId: 'p1',
         roomCode: null,
         netStatus: 'disconnected',
+        errorBanner: null,
         activeDrawer: 'none',
         inspectedTile: null,
         rollSeq: 0,
@@ -328,11 +359,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         return;
       }
 
-      // In pass_and_play, any human seat required by current phase can act
+      // In local modes, any non-bot human seat required by the current phase can act
       const requiredId = getRequiredActorId(gameState);
+      const requiredPlayer = requiredId
+        ? gameState.players.find((p) => p.id === requiredId)
+        : undefined;
       const actorId =
         actorIdOverride ??
-        (mode === 'pass_and_play' ? requiredId ?? localPlayerId : localPlayerId);
+        (requiredPlayer && !requiredPlayer.isBot ? requiredPlayer.id : localPlayerId);
 
       if (!actorId) return;
 

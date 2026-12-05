@@ -237,6 +237,23 @@ function AnimatedPawn({
   }, []);
 
   useEffect(() => {
+    return () => {
+      if (animRef.current.isMoving) {
+        animRef.current.isMoving = false;
+        onAnimationChange?.(false);
+      }
+    };
+  }, [onAnimationChange]);
+
+  useEffect(() => {
+    if (player.bankrupt && animRef.current.isMoving) {
+      animRef.current.stepQueue = [];
+      animRef.current.isMoving = false;
+      onAnimationChange?.(false);
+    }
+  }, [player.bankrupt, onAnimationChange]);
+
+  useEffect(() => {
     const anim = animRef.current;
     if (!anim.initialized) {
       anim.displayPos = player.position;
@@ -397,6 +414,42 @@ export function ChubbyPawns({
   onPawnAnimatingChange,
 }: ChubbyPawnsProps) {
   const currentId = gameState.players[gameState.currentPlayerIndex]?.id;
+  const movingIdsRef = useRef<Set<string>>(new Set());
+  const callbacksRef = useRef<Map<string, (moving: boolean) => void>>(new Map());
+  const onChangeRef = useRef(onPawnAnimatingChange);
+  onChangeRef.current = onPawnAnimatingChange;
+
+  const getPawnCallback = (playerId: string) => {
+    let cb = callbacksRef.current.get(playerId);
+    if (!cb) {
+      cb = (moving: boolean) => {
+        const set = movingIdsRef.current;
+        const prevBusy = set.size > 0;
+        if (moving) set.add(playerId);
+        else set.delete(playerId);
+        const nextBusy = set.size > 0;
+        if (prevBusy !== nextBusy) {
+          onChangeRef.current?.(nextBusy);
+        }
+      };
+      callbacksRef.current.set(playerId, cb);
+    }
+    return cb;
+  };
+
+  useEffect(() => {
+    const activeIds = new Set(gameState.players.filter((p) => !p.bankrupt).map((p) => p.id));
+    let changed = false;
+    for (const id of Array.from(movingIdsRef.current)) {
+      if (!activeIds.has(id)) {
+        movingIdsRef.current.delete(id);
+        changed = true;
+      }
+    }
+    if (changed && movingIdsRef.current.size === 0) {
+      onChangeRef.current?.(false);
+    }
+  }, [gameState.players]);
 
   return (
     <group>
@@ -408,7 +461,7 @@ export function ChubbyPawns({
           isCurrentTurn={player.id === currentId}
           diceAnimating={diceAnimating}
           activePawnPosRef={player.id === currentId ? activePawnPosRef : undefined}
-          onAnimationChange={player.id === currentId ? onPawnAnimatingChange : undefined}
+          onAnimationChange={getPawnCallback(player.id)}
         />
       ))}
     </group>

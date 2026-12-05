@@ -83,6 +83,9 @@ export const ClientWsMessageSchema = z.discriminatedUnion('type', [
     intent: PlayerIntentSchema,
   }),
   z.object({
+    type: z.literal('LEAVE_ROOM'),
+  }),
+  z.object({
     type: z.literal('PING'),
   }),
 ]);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { enterFullscreen } from '../utils/fullscreen';
 
 export function OrientationGuard() {
   const [isPortrait, setIsPortrait] = useState(false);
@@ -20,27 +21,14 @@ export function OrientationGuard() {
   }, []);
 
   const enterLandscapeFullscreen = async () => {
-    try {
-      const el = document.documentElement;
-      if (!document.fullscreenElement && el.requestFullscreen) {
-        await el.requestFullscreen();
-      }
-      const orientation = screen.orientation as ScreenOrientation & {
-        lock?: (o: string) => Promise<void>;
-      };
-      if (orientation?.lock) {
-        await orientation.lock('landscape');
-      }
-    } catch {
-      // iOS Safari does not support orientation.lock; user rotates physically
-    }
+    await enterFullscreen(true);
   };
 
   if (!isPortrait || dismissed) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-sky-500/95 text-white p-6 text-center backdrop-blur-md">
-      <div className="chubby-card text-slate-800 rounded-3xl p-6 max-w-sm w-full flex flex-col items-center gap-4">
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-sky-500/95 text-white p-4 text-center backdrop-blur-md">
+      <div className="chubby-card text-slate-800 rounded-3xl p-5 max-w-sm w-full max-h-[90dvh] overflow-y-auto flex flex-col items-center gap-3.5">
         <div className="w-16 h-12 rounded-xl border-4 border-amber-500 bg-amber-100 flex items-center justify-center animate-bounce">
           <span className="font-display font-bold text-amber-700 text-sm">16:9</span>
         </div>

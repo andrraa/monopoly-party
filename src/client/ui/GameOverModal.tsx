@@ -16,8 +16,8 @@ export function GameOverModal() {
     .sort((a, b) => Number(a.bankrupt) - Number(b.bankrupt) || b.netWorth - a.netWorth);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
-      <div className="chubby-card rounded-3xl max-w-lg w-full p-5 flex flex-col gap-3 text-slate-800 text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3">
+      <div className="chubby-card rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-5 flex flex-col gap-3 text-slate-800 text-center">
         <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-600">
           Permainan Selesai!
         </div>

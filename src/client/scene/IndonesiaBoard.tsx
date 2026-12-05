@@ -56,6 +56,7 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
               position={[tf.x, 0.13, tf.z]}
               rotation={[0, tf.rotY, 0]}
               onClick={(e) => {
+                if (e.delta > 6) return;
                 e.stopPropagation();
                 onSelectTile(idx);
               }}

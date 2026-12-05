@@ -78,6 +78,111 @@ export class GameRoomDO extends DurableObject<Env> {
     }
   }
 
+  private removePlayerTokens(room: RoomSnapshot, playerId: string) {
+    for (const [token, pid] of Object.entries(room.tokens)) {
+      if (pid === playerId) {
+        delete room.tokens[token];
+      }
+    }
+  }
+
+  private closePlayerSockets(playerId: string, reason: string, notifyError?: string) {
+    for (const sock of this.ctx.getWebSockets()) {
+      const att = sock.deserializeAttachment() as WsAttachment | null;
+      if (att?.playerId !== playerId) continue;
+      if (notifyError) {
+        try {
+          sock.send(JSON.stringify({ type: 'ERROR', message: notifyError }));
+        } catch {
+          // ignore closed socket
+        }
+      }
+      try {
+        sock.close(1000, reason);
+      } catch {
+        // ignore already closed
+      }
+    }
+  }
+
+  private async cleanupRoom() {
+    for (const sock of this.ctx.getWebSockets()) {
+      try {
+        sock.close(1000, 'Room closed');
+      } catch {
+        // ignore closed socket
+      }
+    }
+    await this.ctx.storage.deleteAll();
+    this.room = null;
+  }
+
+  private async handleLeaveRoom(room: RoomSnapshot, actorId: string, ws: WebSocket) {
+    this.removePlayerTokens(room, actorId);
+
+    if (room.gameState.phase === 'LOBBY') {
+      room.seats = room.seats.filter((s) => s.id !== actorId);
+      const remainingHumans = room.seats.filter((s) => !s.isBot);
+      if (remainingHumans.length === 0) {
+        await this.cleanupRoom();
+        return;
+      }
+      if (room.hostPlayerId === actorId) {
+        room.hostPlayerId = remainingHumans[0].id;
+      }
+      room.gameState = createInitialGameState(
+        room.seats,
+        room.gameState.settings,
+        room.gameState.seed
+      );
+      this.saveRoom(room);
+      this.broadcastState();
+    } else if (room.gameState.phase !== 'GAME_OVER') {
+      const seat = room.seats.find((s) => s.id === actorId);
+      if (seat) {
+        seat.connected = false;
+        seat.isBot = true;
+        seat.botDifficulty = 'pintar';
+      }
+      const player = room.gameState.players.find((p) => p.id === actorId);
+      if (player) {
+        const origName = player.name;
+        player.connected = false;
+        player.isBot = true;
+        player.botDifficulty = 'pintar';
+        if (!player.name.endsWith('(Bot)')) {
+          player.name = `${player.name.slice(0, 10)} (Bot)`;
+        }
+        const nextLogId = (room.gameState.logs[room.gameState.logs.length - 1]?.id ?? 0) + 1;
+        room.gameState.logs.push({
+          id: nextLogId,
+          round: room.gameState.round,
+          message: `${origName} keluar dari room — digantikan oleh Bot.`,
+          kind: 'alert',
+          playerId: actorId,
+        });
+      }
+
+      const remainingHumans = room.gameState.players.filter((p) => !p.isBot);
+      if (remainingHumans.length === 0) {
+        await this.cleanupRoom();
+        return;
+      }
+      if (room.hostPlayerId === actorId) {
+        room.hostPlayerId = remainingHumans[0].id;
+      }
+      this.saveRoom(room);
+      this.broadcastState();
+      await this.scheduleNextAlarm();
+    }
+
+    try {
+      ws.close(1000, 'Left room');
+    } catch {
+      // ignore already closed
+    }
+  }
+
   private getRequiredActorId(state: GameState): string | null {
     if (state.phase === 'AUCTION' && state.auction) return state.auction.activeBidderId;
     if (state.phase === 'DEBT_RESOLUTION' && state.pendingDebt) return state.pendingDebt.debtorId;
@@ -276,8 +381,12 @@ export class GameRoomDO extends DurableObject<Env> {
         );
       } else {
         const seat = room.seats.find((s) => s.id === playerId);
-        if (seat) seat.connected = true;
         const p = room.gameState.players.find((pl) => pl.id === playerId);
+        if (!seat && !p) {
+          ws.send(JSON.stringify({ type: 'ERROR', message: 'Sesi room sudah berakhir.' }));
+          return;
+        }
+        if (seat) seat.connected = true;
         if (p) p.connected = true;
       }
 
@@ -297,6 +406,11 @@ export class GameRoomDO extends DurableObject<Env> {
     }
 
     const actorId = att.playerId;
+
+    if (msg.type === 'LEAVE_ROOM') {
+      await this.handleLeaveRoom(room, actorId, ws);
+      return;
+    }
 
     if (msg.type === 'ADD_BOT') {
       if (actorId !== room.hostPlayerId || room.gameState.phase !== 'LOBBY' || room.seats.length >= 4) {
@@ -322,7 +436,14 @@ export class GameRoomDO extends DurableObject<Env> {
 
     if (msg.type === 'REMOVE_SEAT') {
       if (actorId !== room.hostPlayerId || room.gameState.phase !== 'LOBBY') return;
-      room.seats = room.seats.filter((s) => !(s.id === msg.playerId && s.isBot));
+      if (msg.playerId === room.hostPlayerId) return;
+      const target = room.seats.find((s) => s.id === msg.playerId);
+      if (!target) return;
+      room.seats = room.seats.filter((s) => s.id !== msg.playerId);
+      if (!target.isBot) {
+        this.removePlayerTokens(room, msg.playerId);
+        this.closePlayerSockets(msg.playerId, 'Removed by host', 'Kamu dikeluarkan dari room oleh Host.');
+      }
       room.gameState = createInitialGameState(room.seats, room.gameState.settings, room.gameState.seed);
       this.saveRoom(room);
       this.broadcastState();
@@ -370,12 +491,24 @@ export class GameRoomDO extends DurableObject<Env> {
     const room = this.loadRoom();
     if (!room) return;
     const att = ws.deserializeAttachment() as WsAttachment | null;
-    if (att) {
-      const p = room.gameState.players.find((pl) => pl.id === att.playerId);
-      if (p) p.connected = false;
-      this.saveRoom(room);
-      this.broadcastState();
-    }
+    if (!att) return;
+
+    // Skip marking offline if this player already has another active socket (fast reconnect)
+    const hasOtherSocket = this.ctx.getWebSockets().some((sock) => {
+      if (sock === ws) return false;
+      const other = sock.deserializeAttachment() as WsAttachment | null;
+      return other?.playerId === att.playerId;
+    });
+    if (hasOtherSocket) return;
+
+    const seat = room.seats.find((s) => s.id === att.playerId);
+    const p = room.gameState.players.find((pl) => pl.id === att.playerId);
+    if (!seat && !p) return;
+
+    if (seat) seat.connected = false;
+    if (p) p.connected = false;
+    this.saveRoom(room);
+    this.broadcastState();
   }
 
   async webSocketError(ws: WebSocket) {

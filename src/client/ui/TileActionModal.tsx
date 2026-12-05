@@ -19,23 +19,25 @@ export function TileActionModal() {
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const canControlCurrent =
     !isBusyAnimating &&
-    currentPlayer &&
+    Boolean(currentPlayer) &&
     !currentPlayer.isBot &&
-    (mode !== 'online' || currentPlayer.id === localPlayerId);
+    (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
 
   // 1. Debt Resolution Banner/Modal
   if (!isBusyAnimating && gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt) {
     const debt = gameState.pendingDebt;
     const debtor = gameState.players.find((p) => p.id === debt.debtorId);
     const canAct =
-      debtor && !debtor.isBot && (mode !== 'online' || debtor.id === localPlayerId);
+      Boolean(debtor) &&
+      !debtor!.isBot &&
+      (mode !== 'online' || (Boolean(localPlayerId) && debtor!.id === localPlayerId));
 
     if (!canAct || !debtor) return null;
 
     const enough = debtor.cash >= debt.amount;
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-4">
-        <div className="chubby-card rounded-3xl max-w-lg w-full p-4 grid grid-cols-12 gap-3 text-slate-800">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-3">
+        <div className="chubby-card rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-3.5 sm:p-4 grid grid-cols-12 gap-3 text-slate-800">
           <div className="col-span-7 flex flex-col justify-center">
             <span className="text-xs font-extrabold text-rose-600 uppercase">
               Tagihan Harus Dilunasi
@@ -85,8 +87,8 @@ export function TileActionModal() {
     const card = gameState.lastCard;
     const isChance = card.deck === 'chance';
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4">
-        <div className="chubby-card rounded-3xl max-w-md w-full p-4 flex flex-col items-center text-center gap-2.5">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-3">
+        <div className="chubby-card rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 flex flex-col items-center text-center gap-2.5">
           <span
             className={`px-3 py-1 rounded-full font-display font-bold text-xs text-white ${
               isChance ? 'bg-orange-500' : 'bg-sky-500'
@@ -110,7 +112,10 @@ export function TileActionModal() {
 
   // 3. Pending Buy Property OR Tile Inspection
   const buyTileIndex =
-    canControlCurrent && gameState.phase === 'TILE_ACTION' && gameState.pendingTileAction
+    canControlCurrent &&
+    gameState.phase === 'TILE_ACTION' &&
+    gameState.pendingTileAction &&
+    gameState.pendingTileAction.playerId === currentPlayer?.id
       ? gameState.pendingTileAction.tileIndex
       : null;
 
@@ -127,13 +132,13 @@ export function TileActionModal() {
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-4"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-3"
       onClick={() => {
         if (!isBuyPrompt) setInspectedTile(null);
       }}
     >
       <div
-        className="chubby-card rounded-3xl max-w-lg w-full p-3.5 grid grid-cols-12 gap-3 text-slate-800"
+        className="chubby-card rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-3.5 grid grid-cols-12 gap-3 text-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left: Property Deed Card */}

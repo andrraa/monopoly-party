@@ -36,7 +36,7 @@ export function App() {
   }, [tryRestoreOnlineSession]);
 
   return (
-    <div className="relative w-full h-full overflow-hidden">
+    <div className="relative w-full h-[100dvh] overflow-hidden">
       <OrientationGuard />
 
       {screen === 'lobby' ? (
@@ -66,11 +66,11 @@ export function App() {
               onPawnAnimatingChange={setPawnAnimating}
             />
           </Suspense>
-          <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
+          <div className="pointer-events-none fixed inset-0 z-[25] overflow-hidden">
             <div
               ref={rollAnchorRef}
               className="absolute top-0 left-0"
-              style={{ transform: 'translate3d(50vw, 66vh, 0) translate(-50%, -50%)' }}
+              style={{ transform: 'translate3d(50vw, 66dvh, 0) translate(-50%, -50%)' }}
             >
               <DiceRollControl />
             </div>

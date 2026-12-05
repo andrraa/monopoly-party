@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import { getPlayerProperties, isTileTradeable } from '@shared/engine/rules';
 import { useGameStore } from '../store/gameStore';
@@ -14,19 +14,31 @@ export function TradeModal() {
   const [offerTiles, setOfferTiles] = useState<number[]>([]);
   const [requestTiles, setRequestTiles] = useState<number[]>([]);
 
+  useEffect(() => {
+    if (activeDrawer === 'trade') {
+      setTargetId('');
+      setOfferCash(0);
+      setRequestCash(0);
+      setOfferTiles([]);
+      setRequestTiles([]);
+    }
+  }, [activeDrawer, currentPlayer?.id]);
+
   // Incoming Trade Offer Modal
   if (gameState.phase === 'TRADE_OFFER' && gameState.pendingTrade) {
     const tr = gameState.pendingTrade;
     const fromP = gameState.players.find((p) => p.id === tr.fromPlayerId);
     const toP = gameState.players.find((p) => p.id === tr.toPlayerId);
     const canRespond =
-      toP && !toP.isBot && (mode !== 'online' || toP.id === localPlayerId);
+      Boolean(toP) &&
+      !toP!.isBot &&
+      (mode !== 'online' || (Boolean(localPlayerId) && toP!.id === localPlayerId));
 
     if (!canRespond || !fromP || !toP) return null;
 
     return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4">
-        <div className="chubby-card rounded-3xl max-w-xl w-full p-4 grid grid-cols-12 gap-3 text-slate-800">
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-3">
+        <div className="chubby-card rounded-3xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-3.5 sm:p-4 grid grid-cols-12 gap-3 text-slate-800">
           <div className="col-span-6 p-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-200">
             <div className="font-display font-bold text-xs text-emerald-800">
               {fromP.name} Memberikan:
@@ -84,7 +96,7 @@ export function TradeModal() {
 
   const canInitiate =
     !currentPlayer.isBot &&
-    (mode !== 'online' || currentPlayer.id === localPlayerId) &&
+    (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId)) &&
     (gameState.phase === 'PRE_ROLL' || gameState.phase === 'TILE_ACTION') &&
     !gameState.pendingTileAction;
 
@@ -125,8 +137,8 @@ export function TradeModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-3">
-      <div className="chubby-card rounded-3xl max-w-3xl w-full max-h-[88vh] p-4 flex flex-col gap-2.5 text-slate-800">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-2.5 sm:p-3">
+      <div className="chubby-card rounded-3xl max-w-3xl w-full max-h-[90dvh] p-3.5 sm:p-4 flex flex-col gap-2.5 text-slate-800">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h3 className="font-display text-lg font-bold">Trade Properti</h3>
@@ -186,7 +198,7 @@ export function TradeModal() {
                       key={idx}
                       type="button"
                       onClick={() => toggleTile(offerTiles, setOfferTiles, idx)}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      className={`px-2.5 py-2 min-h-[34px] rounded-lg text-xs font-bold border cursor-pointer ${
                         offerTiles.includes(idx)
                           ? 'bg-emerald-500 text-white border-emerald-700'
                           : 'bg-slate-100 text-slate-700 border-slate-200'
@@ -224,7 +236,7 @@ export function TradeModal() {
                       key={idx}
                       type="button"
                       onClick={() => toggleTile(requestTiles, setRequestTiles, idx)}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      className={`px-2.5 py-2 min-h-[34px] rounded-lg text-xs font-bold border cursor-pointer ${
                         requestTiles.includes(idx)
                           ? 'bg-amber-500 text-white border-amber-700'
                           : 'bg-slate-100 text-slate-700 border-slate-200'

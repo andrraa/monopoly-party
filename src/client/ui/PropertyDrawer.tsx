@@ -18,23 +18,24 @@ export function PropertyDrawer() {
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const actor =
-    gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt
-      ? gameState.players.find((p) => p.id === gameState.pendingDebt!.debtorId)
-      : mode === 'online'
+    mode === 'online'
       ? gameState.players.find((p) => p.id === localPlayerId)
+      : gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt
+      ? gameState.players.find((p) => p.id === gameState.pendingDebt!.debtorId)
       : currentPlayer;
 
   if (!actor) return null;
 
   const ownedIndices = getPlayerProperties(gameState, actor.id);
   const isTurnOwner =
-    (actor.id === currentPlayer?.id &&
+    !actor.isBot &&
+    ((actor.id === currentPlayer?.id &&
       (gameState.phase === 'PRE_ROLL' || gameState.phase === 'TILE_ACTION')) ||
-    (gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt?.debtorId === actor.id);
+      (gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt?.debtorId === actor.id));
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-3">
-      <div className="chubby-card rounded-3xl max-w-3xl w-full max-h-[88vh] p-4 flex flex-col gap-2.5 text-slate-800">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-2.5 sm:p-3">
+      <div className="chubby-card rounded-3xl max-w-3xl w-full max-h-[90dvh] p-3.5 sm:p-4 flex flex-col gap-2.5 text-slate-800">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-display text-lg font-bold text-slate-900">
@@ -92,7 +93,7 @@ export function PropertyDrawer() {
                     </span>
                   </div>
 
-                  <div className="p-2 flex flex-wrap gap-1">
+                  <div className="p-2 flex flex-wrap gap-1.5">
                     {tile.type === 'property' && (
                       <>
                         <button
@@ -101,7 +102,7 @@ export function PropertyDrawer() {
                           onClick={() =>
                             dispatchIntent({ type: 'BUILD_HOUSE', tileIndex: idx }, actor.id)
                           }
-                          className="flex-1 py-1 px-1.5 rounded-lg bg-emerald-500 text-white text-[10px] font-extrabold disabled:opacity-35 cursor-pointer"
+                          className="flex-1 min-h-[34px] py-1.5 px-2 rounded-lg bg-emerald-500 text-white text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
                         >
                           +Bangun ({tile.houseCost}K)
                         </button>
@@ -111,7 +112,7 @@ export function PropertyDrawer() {
                           onClick={() =>
                             dispatchIntent({ type: 'SELL_HOUSE', tileIndex: idx }, actor.id)
                           }
-                          className="flex-1 py-1 px-1.5 rounded-lg bg-amber-400 text-amber-950 text-[10px] font-extrabold disabled:opacity-35 cursor-pointer"
+                          className="flex-1 min-h-[34px] py-1.5 px-2 rounded-lg bg-amber-400 text-amber-950 text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
                         >
                           -Jual
                         </button>
@@ -125,7 +126,7 @@ export function PropertyDrawer() {
                         onClick={() =>
                           dispatchIntent({ type: 'MORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
                         }
-                        className="w-full py-1 px-2 rounded-lg bg-slate-200 text-slate-800 text-[10px] font-extrabold disabled:opacity-35 cursor-pointer"
+                        className="w-full min-h-[34px] py-1.5 px-2 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
                       >
                         Gadai (+{getMortgageValue(idx)}K)
                       </button>
@@ -136,7 +137,7 @@ export function PropertyDrawer() {
                         onClick={() =>
                           dispatchIntent({ type: 'UNMORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
                         }
-                        className="w-full py-1 px-2 rounded-lg bg-sky-500 text-white text-[10px] font-extrabold disabled:opacity-35 cursor-pointer"
+                        className="w-full min-h-[34px] py-1.5 px-2 rounded-lg bg-sky-500 text-white text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
                       >
                         Tebus (-{getUnmortgageCost(idx)}K)
                       </button>
