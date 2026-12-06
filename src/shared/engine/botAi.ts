@@ -4,21 +4,18 @@ import {
   OWNABLE_TILES,
   getTile,
 } from '../data/boardIndonesia';
-import type { BotDifficulty, ColorGroup, GameState, PlayerIntent, PlayerState } from '../types/game';
+import type { BotDifficulty, GameState, PlayerIntent, PlayerState } from '../types/game';
 import {
   calculateLiquidatableValue,
   canBuildHouse,
   canMortgageProperty,
   canSellHouse,
   canUnmortgageProperty,
-  getActivePlayers,
   getCurrentPlayer,
   getPlayerById,
   getPlayerProperties,
   ownsColorGroup,
 } from './rules';
-
-const HIGH_VALUE_GROUPS = new Set<ColorGroup>(['orange', 'red', 'yellow', 'lightBlue']);
 
 function getSafetyBuffer(state: GameState, bot: PlayerState, difficulty: BotDifficulty): number {
   let maxEnemyRent = 0;
@@ -60,32 +57,6 @@ function wouldBlockEnemyMonopoly(state: GameState, botId: string, tileIndex: num
   return groupTiles.every(
     (idx) => idx === tileIndex || state.properties[idx]?.ownerId === onlyEnemy
   );
-}
-
-function findBuildCandidate(state: GameState, bot: PlayerState, difficulty: BotDifficulty): number | null {
-  const buffer = getSafetyBuffer(state, bot, difficulty);
-  const targetMaxHouses = difficulty === 'santai' ? 2 : difficulty === 'pintar' ? 3 : 5;
-  const owned = getPlayerProperties(state, bot.id);
-
-  // Prioritize orange/red/yellow monopolies first
-  const sorted = [...owned].sort((a, b) => {
-    const ta = getTile(a);
-    const tb = getTile(b);
-    const pa = (ta.group && HIGH_VALUE_GROUPS.has(ta.group) ? 1000 : 0) + (ta.price ?? 0);
-    const pb = (tb.group && HIGH_VALUE_GROUPS.has(tb.group) ? 1000 : 0) + (tb.price ?? 0);
-    return pb - pa;
-  });
-
-  for (const idx of sorted) {
-    const prop = state.properties[idx];
-    const tile = getTile(idx);
-    if (!tile.houseCost || prop.houses >= targetMaxHouses) continue;
-    if (bot.cash - tile.houseCost < buffer * 0.6) continue;
-    if (canBuildHouse(state, bot.id, idx).ok) {
-      return idx;
-    }
-  }
-  return null;
 }
 
 function findUnmortgageCandidate(state: GameState, bot: PlayerState, difficulty: BotDifficulty): number | null {
@@ -229,14 +200,10 @@ export function chooseBotIntent(state: GameState, botId: string): PlayerIntent |
       return { type: 'ROLL_DICE' };
     }
 
-    // Build or unmortgage before rolling (with safeguard against repeating if cash low)
+    // Unmortgage before rolling if cash is healthy
     const unmortgageIdx = findUnmortgageCandidate(state, bot, difficulty);
     if (unmortgageIdx !== null) {
       return { type: 'UNMORTGAGE_PROPERTY', tileIndex: unmortgageIdx };
-    }
-    const buildIdx = findBuildCandidate(state, bot, difficulty);
-    if (buildIdx !== null) {
-      return { type: 'BUILD_HOUSE', tileIndex: buildIdx };
     }
 
     return { type: 'ROLL_DICE' };
@@ -273,12 +240,6 @@ export function chooseBotIntent(state: GameState, botId: string): PlayerIntent |
           (difficulty === 'santai' && bot.cash >= price));
 
       return shouldBuy ? { type: 'BUY_PROPERTY' } : { type: 'DECLINE_PROPERTY' };
-    }
-
-    // Check build after landing too if flush
-    const buildIdx = findBuildCandidate(state, bot, difficulty);
-    if (buildIdx !== null && getActivePlayers(state).length > 1) {
-      return { type: 'BUILD_HOUSE', tileIndex: buildIdx };
     }
 
     return { type: 'END_TURN' };

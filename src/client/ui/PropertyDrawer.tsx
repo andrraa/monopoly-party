@@ -52,7 +52,7 @@ export function PropertyDrawer() {
               {gameState.hotelsRemaining} Hotel
             </p>
             <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
-              Bangun rumah langsung di propertimu saat mendarat atau saat giliranmu (monopoli warna = bonus sewa tanah 2×).
+              Beli tanah saat kunjungan pertama, lalu bangun Rumah 1–4 / Hotel saat mendarat lagi di propertimu.
             </p>
           </div>
           <button
@@ -73,8 +73,13 @@ export function PropertyDrawer() {
             {ownedIndices.map((idx) => {
               const tile = getTile(idx);
               const prop = gameState.properties[idx];
+              const isVisitingThisTile =
+                gameState.phase === 'TILE_ACTION' &&
+                gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY' &&
+                gameState.pendingTileAction.playerId === actor.id &&
+                gameState.pendingTileAction.tileIndex === idx;
               const buildCheck = canBuildHouse(gameState, actor.id, idx);
-              const buildOk = isTurnOwner && buildCheck.ok;
+              const buildOk = isTurnOwner && isVisitingThisTile && buildCheck.ok;
               const sellOk = isTurnOwner && canSellHouse(gameState, actor.id, idx).ok;
               const mortOk = isTurnOwner && canMortgageProperty(gameState, actor.id, idx).ok;
               const unmortCheck = canUnmortgageProperty(gameState, actor.id, idx);
@@ -91,6 +96,8 @@ export function PropertyDrawer() {
                   ? null
                   : !isTurnOwner
                   ? 'Hanya bisa bangun saat giliranmu.'
+                  : !isVisitingThisTile
+                  ? 'Mendarat lagi di petak ini untuk bangun rumah.'
                   : !buildCheck.ok
                   ? buildCheck.reason ?? null
                   : null;

@@ -889,16 +889,8 @@ export function applyIntent(
       }
       actor.cash -= price;
       state.properties[tile.index].ownerId = actor.id;
+      state.pendingTileAction = null;
       addLog(state, `${actor.name} membeli ${tile.name} seharga ${formatRupiah(price)}.`, 'property', actor.id);
-      if (canBuildHouse(state, actor.id, tile.index).ok) {
-        state.pendingTileAction = {
-          playerId: actor.id,
-          tileIndex: tile.index,
-          kind: 'UPGRADE_PROPERTY',
-        };
-      } else {
-        state.pendingTileAction = null;
-      }
       return { state };
     }
 
@@ -974,10 +966,17 @@ export function applyIntent(
 
     case 'BUILD_HOUSE': {
       if (
-        (state.phase !== 'PRE_ROLL' && state.phase !== 'TILE_ACTION') ||
-        actor.id !== current.id
+        state.phase !== 'TILE_ACTION' ||
+        actor.id !== current.id ||
+        !state.pendingTileAction ||
+        state.pendingTileAction.kind !== 'UPGRADE_PROPERTY' ||
+        state.pendingTileAction.playerId !== actor.id ||
+        state.pendingTileAction.tileIndex !== intent.tileIndex
       ) {
-        return { state: rawState, error: 'Hanya bisa membangun pada giliranmu.' };
+        return {
+          state: rawState,
+          error: 'Bangun rumah hanya bisa dilakukan saat mendarat lagi di properti milikmu.',
+        };
       }
       const check = canBuildHouse(state, actor.id, intent.tileIndex);
       if (!check.ok) {
