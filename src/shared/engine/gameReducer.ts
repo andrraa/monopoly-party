@@ -562,6 +562,13 @@ function resolveLandedTile(
     if (prop.ownerId === player.id) {
       state.rentMultiplierOverride = null;
       state.utilityRollOverride = null;
+      if (canBuildHouse(state, player.id, tile.index).ok) {
+        state.pendingTileAction = {
+          playerId: player.id,
+          tileIndex: tile.index,
+          kind: 'UPGRADE_PROPERTY',
+        };
+      }
       state.phase = 'TILE_ACTION';
       return;
     }
@@ -870,6 +877,7 @@ export function applyIntent(
       if (
         state.phase !== 'TILE_ACTION' ||
         !state.pendingTileAction ||
+        state.pendingTileAction.kind !== 'BUY_OR_AUCTION' ||
         state.pendingTileAction.playerId !== actor.id
       ) {
         return { state: rawState, error: 'Tidak ada properti untuk dibeli.' };
@@ -881,8 +889,16 @@ export function applyIntent(
       }
       actor.cash -= price;
       state.properties[tile.index].ownerId = actor.id;
-      state.pendingTileAction = null;
       addLog(state, `${actor.name} membeli ${tile.name} seharga ${formatRupiah(price)}.`, 'property', actor.id);
+      if (canBuildHouse(state, actor.id, tile.index).ok) {
+        state.pendingTileAction = {
+          playerId: actor.id,
+          tileIndex: tile.index,
+          kind: 'UPGRADE_PROPERTY',
+        };
+      } else {
+        state.pendingTileAction = null;
+      }
       return { state };
     }
 
@@ -890,6 +906,7 @@ export function applyIntent(
       if (
         state.phase !== 'TILE_ACTION' ||
         !state.pendingTileAction ||
+        state.pendingTileAction.kind !== 'BUY_OR_AUCTION' ||
         state.pendingTileAction.playerId !== actor.id
       ) {
         return { state: rawState, error: 'Tidak ada penawaran properti yang bisa dilepas.' };
@@ -898,6 +915,19 @@ export function applyIntent(
       state.pendingTileAction = null;
       addLog(state, `${actor.name} melewatkan pembelian ${getTile(tileIndex).name}.`, 'property', actor.id);
       startAuctionForTile(state, tileIndex);
+      return { state };
+    }
+
+    case 'SKIP_UPGRADE': {
+      if (
+        state.phase !== 'TILE_ACTION' ||
+        !state.pendingTileAction ||
+        state.pendingTileAction.kind !== 'UPGRADE_PROPERTY' ||
+        state.pendingTileAction.playerId !== actor.id
+      ) {
+        return { state: rawState, error: 'Tidak ada pilihan bangun rumah yang aktif.' };
+      }
+      state.pendingTileAction = null;
       return { state };
     }
 
@@ -972,6 +1002,13 @@ export function applyIntent(
           actor.id
         );
       }
+      if (
+        state.pendingTileAction?.kind === 'UPGRADE_PROPERTY' &&
+        state.pendingTileAction.tileIndex === intent.tileIndex &&
+        !canBuildHouse(state, actor.id, intent.tileIndex).ok
+      ) {
+        state.pendingTileAction = null;
+      }
       return { state };
     }
 
@@ -990,23 +1027,14 @@ export function applyIntent(
       const houseCost = tile.houseCost!;
       const prop = state.properties[intent.tileIndex];
 
-      if (check.sellsWholeGroup && tile.group) {
-        let refundTotal = 0;
-        for (const idx of COLOR_GROUP_TILES[tile.group]) {
-          const gp = state.properties[idx];
-          if (gp.houses === 5) {
-            state.hotelsRemaining += 1;
-            refundTotal += Math.floor((5 * houseCost) / 2);
-          } else if (gp.houses > 0) {
-            state.housesRemaining += gp.houses;
-            refundTotal += Math.floor((gp.houses * houseCost) / 2);
-          }
-          gp.houses = 0;
-        }
+      if (check.sellsAllOnTile) {
+        state.hotelsRemaining += 1;
+        prop.houses = 0;
+        const refundTotal = Math.floor((5 * houseCost) / 2);
         actor.cash += refundTotal;
         addLog(
           state,
-          `${actor.name} melikuidasi semua bangunan grup ${tile.group} senilai ${formatRupiah(refundTotal)}.`,
+          `${actor.name} melikuidasi Hotel di ${tile.name} senilai ${formatRupiah(refundTotal)}.`,
           'money',
           actor.id
         );

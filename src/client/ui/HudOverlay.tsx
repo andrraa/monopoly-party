@@ -9,6 +9,7 @@ import { useGameStore } from '../store/gameStore';
 import {
   isFullscreen,
   isFullscreenSupported,
+  needsIosHomeScreenFullscreen,
   subscribeFullscreenChange,
   toggleFullscreen,
 } from '../utils/fullscreen';
@@ -221,6 +222,7 @@ export function HudOverlay() {
   } = useGameStore();
 
   const [fsActive, setFsActive] = useState(() => isFullscreen());
+  const [showSafariFsGuide, setShowSafariFsGuide] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [visibleLogId, setVisibleLogId] = useState<number | null>(null);
@@ -228,6 +230,7 @@ export function HudOverlay() {
   const [activePaymentNotice, setActivePaymentNotice] = useState<PaymentNotice | null>(null);
   const lastShownPaymentIdRef = useRef<number>(gameState.lastPayment?.id ?? 0);
   const canFullscreen = isFullscreenSupported();
+  const isIosFsFallback = needsIosHomeScreenFullscreen();
 
   useEffect(() => subscribeFullscreenChange(setFsActive), []);
 
@@ -375,6 +378,9 @@ export function HudOverlay() {
     if (!currentPlayer) return '';
     if (currentPlayer.isBot) return `${currentPlayer.name} berpikir...`;
     if (mode === 'online' && currentPlayer.id !== localPlayerId) {
+      if (gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY') {
+        return `${currentPlayer.name} membangun properti...`;
+      }
       return gameState.pendingTileAction
         ? `${currentPlayer.name} memilih properti...`
         : `Giliran ${currentPlayer.name}`;
@@ -382,6 +388,7 @@ export function HudOverlay() {
     if (gameState.phase === 'PRE_ROLL') {
       return mode === 'pass_and_play' ? `Giliran ${currentPlayer.name}` : 'Giliranmu • Lempar dadu';
     }
+    if (gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY') return 'Bangun rumah atau lewati';
     if (gameState.pendingTileAction) return 'Pilih beli atau lelang';
     return 'Giliranmu';
   })();
@@ -445,10 +452,13 @@ export function HudOverlay() {
               <span className="hidden md:inline">{CAMERA_LABELS[cameraPreset]}</span>
             </button>
 
-            {canFullscreen && (
+            {(canFullscreen || isIosFsFallback) && (
               <button
                 type="button"
-                onClick={() => void toggleFullscreen(true)}
+                onClick={() => {
+                  if (canFullscreen) void toggleFullscreen(true);
+                  else setShowSafariFsGuide(true);
+                }}
                 aria-label={fsActive ? 'Keluar Layar Penuh' : 'Layar Penuh'}
                 title={fsActive ? 'Keluar Layar Penuh' : 'Layar Penuh'}
                 className={`chubby-btn w-9 h-9 rounded-full flex items-center justify-center border-b-4 shadow cursor-pointer ${
@@ -900,13 +910,23 @@ export function HudOverlay() {
                   </button>
                 </div>
 
-                {canFullscreen && (
+                {(canFullscreen || isIosFsFallback) && (
                   <button
                     type="button"
-                    onClick={() => void toggleFullscreen(true)}
+                    onClick={() => {
+                      if (canFullscreen) void toggleFullscreen(true);
+                      else {
+                        setActiveDrawer('none');
+                        setShowSafariFsGuide(true);
+                      }
+                    }}
                     className="chubby-btn w-full min-h-[38px] py-2 px-3 rounded-xl bg-sky-500 text-white font-display font-bold text-xs border-b-4 border-sky-700 cursor-pointer"
                   >
-                    {fsActive ? 'Keluar Layar Penuh' : 'Masuk Layar Penuh (Fullscreen)'}
+                    {fsActive
+                      ? 'Keluar Layar Penuh'
+                      : canFullscreen
+                      ? 'Masuk Layar Penuh (Fullscreen)'
+                      : 'Cara Layar Penuh di iPhone Safari'}
                   </button>
                 )}
 
@@ -933,6 +953,36 @@ export function HudOverlay() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {showSafariFsGuide && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3"
+          onClick={() => setShowSafariFsGuide(false)}
+        >
+          <div
+            className="chubby-card rounded-3xl max-w-sm w-full p-4 space-y-2.5 text-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="font-display text-base font-bold text-slate-900">
+              Layar Penuh di iPhone Safari
+            </div>
+            <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+              Safari di iPhone membatasi tombol Fullscreen langsung di web. Untuk bermain layar penuh tanpa tab Safari:
+            </p>
+            <ol className="text-xs font-bold text-slate-800 space-y-1.5 list-decimal pl-4">
+              <li>Tap ikon <strong>Share</strong> (kotak panah ke atas) di bilah bawah Safari.</li>
+              <li>Pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.</li>
+              <li>Buka Monopoly Party dari ikon di layar utama iPhone kamu.</li>
+            </ol>
+            <button
+              type="button"
+              onClick={() => setShowSafariFsGuide(false)}
+              className="chubby-btn w-full py-2.5 rounded-xl bg-sky-500 text-white font-display font-bold text-xs border-b-4 border-sky-700 cursor-pointer"
+            >
+              Mengerti
+            </button>
           </div>
         </div>
       )}

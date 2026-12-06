@@ -52,7 +52,7 @@ export function PropertyDrawer() {
               {gameState.hotelsRemaining} Hotel
             </p>
             <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
-              Syarat bangun rumah: kuasai seluruh grup warna (monopoli), tidak ada yg digadai, &amp; sedang giliranmu.
+              Bangun rumah langsung di propertimu saat mendarat atau saat giliranmu (monopoli warna = bonus sewa tanah 2×).
             </p>
           </div>
           <button
@@ -92,9 +92,7 @@ export function PropertyDrawer() {
                   : !isTurnOwner
                   ? 'Hanya bisa bangun saat giliranmu.'
                   : !buildCheck.ok
-                  ? !hasMonopoly
-                    ? `Butuh monopoli warna (${groupOwnedCount}/${groupTotalCount})`
-                    : buildCheck.reason ?? null
+                  ? buildCheck.reason ?? null
                   : null;
 
               return (

@@ -56,7 +56,7 @@ describe('Monopoly Party! Global Rules Engine', () => {
     }
   });
 
-  it('allows buying unowned property and deducts exact price', () => {
+  it('allows buying unowned property, opens immediate upgrade prompt, and supports skipping upgrade', () => {
     let state = startGame(2);
     state.phase = 'TILE_ACTION';
     state.players[0].position = 1; // Palembang Rp 60K
@@ -66,7 +66,15 @@ describe('Monopoly Party! Global Rules Engine', () => {
     expect(bought.error).toBeUndefined();
     expect(bought.state.players[0].cash).toBe(STARTING_CASH - 60);
     expect(bought.state.properties[1].ownerId).toBe('p1');
-    expect(bought.state.pendingTileAction).toBeNull();
+    expect(bought.state.pendingTileAction).toEqual({
+      playerId: 'p1',
+      tileIndex: 1,
+      kind: 'UPGRADE_PROPERTY',
+    });
+
+    const skipped = applyIntent(bought.state, 'p1', { type: 'SKIP_UPGRADE' });
+    expect(skipped.error).toBeUndefined();
+    expect(skipped.state.pendingTileAction).toBeNull();
   });
 
   it('triggers mandatory auction when declining a property and awards highest bidder', () => {
@@ -128,40 +136,58 @@ describe('Monopoly Party! Global Rules Engine', () => {
     expect(calculateRent(state, 12, 8)).toBe(80); // 10 * 8
   });
 
-  it('enforces even building, hotel upgrade, and bank stock limits (32/12)', () => {
+  it('allows Let\'s Get Rich style direct building without full color monopoly up to hotel and enforces bank stock (32/12)', () => {
     let state = startGame(2);
     state.players[0].cash = 5000;
-    for (const idx of COLOR_GROUP_TILES.brown) {
-      state.properties[idx].ownerId = 'p1';
+    // Own only ONE tile in the brown group (tile 1, not tile 3)
+    state.properties[1].ownerId = 'p1';
+
+    // Build 4 houses directly on tile 1 without needing tile 3
+    for (let i = 1; i <= 4; i++) {
+      const built = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 });
+      expect(built.error).toBeUndefined();
+      state = built.state;
+      expect(state.properties[1].houses).toBe(i);
     }
-
-    // Build 1st house on tile 1
-    state = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 }).state;
-    expect(state.properties[1].houses).toBe(1);
-    expect(state.housesRemaining).toBe(31);
-
-    // Building 2nd house on tile 1 before tile 3 has 1 must fail (even building)
-    const uneven = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 });
-    expect(uneven.error).toBeDefined();
-
-    // Build evenly up to hotel (5)
-    for (let level = 1; level <= 4; level++) {
-      if (state.properties[3].houses < level) {
-        state = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 3 }).state;
-      }
-      if (state.properties[1].houses < level + 1 && level < 4) {
-        state = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 }).state;
-      }
-    }
-    expect(state.properties[1].houses).toBe(4);
-    expect(state.properties[3].houses).toBe(4);
-    expect(state.housesRemaining).toBe(24);
+    expect(state.housesRemaining).toBe(28);
 
     // Upgrade tile 1 to Hotel -> returns 4 houses, takes 1 hotel
     state = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 }).state;
     expect(state.properties[1].houses).toBe(5);
-    expect(state.housesRemaining).toBe(28);
+    expect(state.housesRemaining).toBe(32);
     expect(state.hotelsRemaining).toBe(11);
+  });
+
+  it('opens UPGRADE_PROPERTY prompt automatically when landing on own property', () => {
+    const state = startGame(2);
+    state.properties[3].ownerId = 'p1';
+    let landed = state;
+    for (let pos = 0; pos < 3; pos++) {
+      const candidate = structuredClone(state);
+      candidate.players[0].position = pos;
+      const res = applyIntent(candidate, 'p1', { type: 'ROLL_DICE' });
+      if (res.state.players[0].position === 3) {
+        landed = res.state;
+        break;
+      }
+    }
+    if (landed.players[0].position !== 3) {
+      for (let pos = 30; pos < 40; pos++) {
+        const candidate = structuredClone(state);
+        candidate.players[0].position = pos;
+        const res = applyIntent(candidate, 'p1', { type: 'ROLL_DICE' });
+        if (res.state.players[0].position === 3) {
+          landed = res.state;
+          break;
+        }
+      }
+    }
+    expect(landed.players[0].position).toBe(3);
+    expect(landed.pendingTileAction).toEqual({
+      playerId: 'p1',
+      tileIndex: 3,
+      kind: 'UPGRADE_PROPERTY',
+    });
   });
 
   it('enforces mortgage 50% value, 0 rent, and 10% unmortgage interest', () => {

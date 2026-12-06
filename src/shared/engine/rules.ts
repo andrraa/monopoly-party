@@ -61,18 +61,11 @@ export function canBuildHouse(
   if (!prop || !player || player.bankrupt || prop.ownerId !== playerId) {
     return { ok: false, reason: 'Kamu tidak memiliki properti ini.' };
   }
-  if (!ownsColorGroup(state, playerId, tile.group)) {
-    return { ok: false, reason: 'Harus memiliki seluruh grup warna terlebih dahulu.' };
-  }
-  if (groupHasMortgagedTile(state, tile.group)) {
-    return { ok: false, reason: 'Tidak bisa membangun saat ada properti di grup ini yang digadai.' };
+  if (prop.mortgaged) {
+    return { ok: false, reason: 'Tebus gadai properti ini terlebih dahulu.' };
   }
   if (prop.houses >= 5) {
     return { ok: false, reason: 'Sudah mencapai Hotel maksimal.' };
-  }
-  const { min } = getGroupHouseRange(state, tile.group);
-  if (prop.houses > min) {
-    return { ok: false, reason: 'Pembangunan harus merata (selisih maks 1 rumah per grup).' };
   }
   if (prop.houses < 4 && state.housesRemaining < 1) {
     return { ok: false, reason: 'Stok Rumah di Bank habis (maks 32).' };
@@ -90,7 +83,7 @@ export function canSellHouse(
   state: GameState,
   playerId: string,
   tileIndex: number
-): { ok: boolean; sellsWholeGroup?: boolean; reason?: string } {
+): { ok: boolean; sellsAllOnTile?: boolean; reason?: string } {
   const tile = getTile(tileIndex);
   if (tile.type !== 'property' || !tile.group || !tile.houseCost) {
     return { ok: false, reason: 'Bukan petak properti bangunan.' };
@@ -103,15 +96,11 @@ export function canSellHouse(
   if (prop.houses <= 0) {
     return { ok: false, reason: 'Tidak ada bangunan untuk dijual.' };
   }
-  const { max } = getGroupHouseRange(state, tile.group);
-  if (prop.houses < max) {
-    return { ok: false, reason: 'Penjualan harus merata dari bangunan terbanyak di grup.' };
-  }
   if (prop.houses === 5 && state.housesRemaining < 4) {
-    // Bank lacks 4 houses to break 1 hotel into 4 houses: liquidates whole group cleanly
-    return { ok: true, sellsWholeGroup: true };
+    // Bank lacks 4 houses to break 1 hotel into 4 houses: liquidate the hotel on this tile cleanly
+    return { ok: true, sellsAllOnTile: true };
   }
-  return { ok: true, sellsWholeGroup: false };
+  return { ok: true, sellsAllOnTile: false };
 }
 
 export function getMortgageValue(tileIndex: number): number {
@@ -134,7 +123,6 @@ export function canMortgageProperty(
   playerId: string,
   tileIndex: number
 ): { ok: boolean; reason?: string } {
-  const tile = getTile(tileIndex);
   const prop = state.properties[tileIndex];
   if (!prop || prop.ownerId !== playerId) {
     return { ok: false, reason: 'Kamu tidak memiliki properti ini.' };
@@ -142,8 +130,8 @@ export function canMortgageProperty(
   if (prop.mortgaged) {
     return { ok: false, reason: 'Properti sudah digadaikan.' };
   }
-  if (tile.type === 'property' && tile.group && groupHasAnyBuildings(state, tile.group)) {
-    return { ok: false, reason: 'Jual semua bangunan di grup warna ini sebelum menggadai.' };
+  if (prop.houses > 0) {
+    return { ok: false, reason: 'Jual semua bangunan di properti ini sebelum menggadai.' };
   }
   return { ok: true };
 }
@@ -247,10 +235,9 @@ export function calculateLiquidatableValue(state: GameState, playerId: string): 
 }
 
 export function isTileTradeable(state: GameState, playerId: string, tileIndex: number): boolean {
-  const tile = getTile(tileIndex);
   const prop = state.properties[tileIndex];
   if (!prop || prop.ownerId !== playerId) return false;
-  if (tile.type === 'property' && tile.group && groupHasAnyBuildings(state, tile.group)) {
+  if (prop.houses > 0) {
     return false;
   }
   return true;

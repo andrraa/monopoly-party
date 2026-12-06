@@ -245,8 +245,23 @@ export function chooseBotIntent(state: GameState, botId: string): PlayerIntent |
   if (state.phase === 'TILE_ACTION') {
     if (state.pendingTileAction && state.pendingTileAction.playerId === bot.id) {
       const tile = getTile(state.pendingTileAction.tileIndex);
-      const price = tile.price ?? 0;
       const buffer = getSafetyBuffer(state, bot, difficulty);
+
+      if (state.pendingTileAction.kind === 'UPGRADE_PROPERTY') {
+        const prop = state.properties[tile.index];
+        const targetMaxHouses = difficulty === 'santai' ? 2 : difficulty === 'pintar' ? 3 : 5;
+        if (
+          tile.houseCost &&
+          prop.houses < targetMaxHouses &&
+          bot.cash - tile.houseCost >= buffer * 0.6 &&
+          canBuildHouse(state, bot.id, tile.index).ok
+        ) {
+          return { type: 'BUILD_HOUSE', tileIndex: tile.index };
+        }
+        return { type: 'SKIP_UPGRADE' };
+      }
+
+      const price = tile.price ?? 0;
       const completes = wouldCompleteMonopoly(state, bot.id, tile.index);
       const blocks = wouldBlockEnemyMonopoly(state, bot.id, tile.index);
 

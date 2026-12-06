@@ -13,6 +13,27 @@ export function isFullscreenSupported(): boolean {
   return Boolean(el.requestFullscreen || el.webkitRequestFullscreen);
 }
 
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return Boolean(
+    nav.standalone ||
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches
+  );
+}
+
+export function needsIosHomeScreenFullscreen(): boolean {
+  if (typeof navigator === 'undefined' || isFullscreenSupported() || isStandalonePwa()) {
+    return false;
+  }
+  const ua = navigator.userAgent;
+  const isIos =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return isIos;
+}
+
 export function isFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
   const doc = document as FullscreenDocument;

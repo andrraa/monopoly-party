@@ -107,7 +107,7 @@ export interface PendingDebt {
 export interface PendingTileAction {
   playerId: string;
   tileIndex: number;
-  kind: 'BUY_OR_AUCTION';
+  kind: 'BUY_OR_AUCTION' | 'UPGRADE_PROPERTY';
 }
 
 export interface DrawnCardSnapshot {
@@ -200,6 +200,7 @@ export type PlayerIntent =
   | { type: 'USE_JAIL_CARD' }
   | { type: 'BUY_PROPERTY' }
   | { type: 'DECLINE_PROPERTY' }
+  | { type: 'SKIP_UPGRADE' }
   | { type: 'PLACE_BID'; amount: number }
   | { type: 'PASS_AUCTION' }
   | { type: 'BUILD_HOUSE'; tileIndex: number }

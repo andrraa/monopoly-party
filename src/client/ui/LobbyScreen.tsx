@@ -14,6 +14,7 @@ import {
 import {
   isFullscreen,
   isFullscreenSupported,
+  needsIosHomeScreenFullscreen,
   subscribeFullscreenChange,
   toggleFullscreen,
   tryMobileAutoFullscreen,
@@ -62,7 +63,9 @@ export function LobbyScreen() {
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<InviteStatus>({ state: 'idle' });
   const [fsActive, setFsActive] = useState(() => isFullscreen());
+  const [showSafariFsGuide, setShowSafariFsGuide] = useState(false);
   const canFullscreen = isFullscreenSupported();
+  const isIosFsFallback = needsIosHomeScreenFullscreen();
 
   const [seats, setSeats] = useState<LobbySeatConfig[]>(() => [
     {
@@ -269,14 +272,17 @@ export function LobbyScreen() {
                   NUSANTARA
                 </span>
               </div>
-              {canFullscreen && (
+              {(canFullscreen || isIosFsFallback) && (
                 <button
                   type="button"
-                  onClick={() => void toggleFullscreen(true)}
+                  onClick={() => {
+                    if (canFullscreen) void toggleFullscreen(true);
+                    else setShowSafariFsGuide(true);
+                  }}
                   title={fsActive ? 'Keluar Layar Penuh' : 'Layar Penuh'}
                   className="chubby-btn px-2 py-1 rounded-lg bg-white text-slate-700 border border-amber-300 text-[11px] font-extrabold cursor-pointer shrink-0"
                 >
-                  {fsActive ? '🗗 Normal' : '⛶ Fullscreen'}
+                  {fsActive ? 'Normal' : 'Fullscreen'}
                 </button>
               )}
             </div>
@@ -749,6 +755,37 @@ export function LobbyScreen() {
           )}
         </div>
       </div>
+
+      {showSafariFsGuide && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3"
+          onClick={() => setShowSafariFsGuide(false)}
+        >
+          <div
+            className="chubby-card rounded-3xl max-w-sm w-full p-4 space-y-2.5 text-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="font-display text-base font-bold text-slate-900">
+              Layar Penuh di iPhone Safari
+            </div>
+            <p className="text-xs font-semibold text-slate-600 leading-relaxed">
+              Safari di iPhone membatasi tombol Fullscreen langsung di web. Untuk bermain layar penuh tanpa tab Safari:
+            </p>
+            <ol className="text-xs font-bold text-slate-800 space-y-1.5 list-decimal pl-4">
+              <li>Tap ikon <strong>Share</strong> (kotak panah ke atas) di bilah bawah Safari.</li>
+              <li>Pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.</li>
+              <li>Buka Monopoly Party dari ikon di layar utama iPhone kamu.</li>
+            </ol>
+            <button
+              type="button"
+              onClick={() => setShowSafariFsGuide(false)}
+              className="chubby-btn w-full py-2.5 rounded-xl bg-sky-500 text-white font-display font-bold text-xs border-b-4 border-sky-700 cursor-pointer"
+            >
+              Mengerti
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

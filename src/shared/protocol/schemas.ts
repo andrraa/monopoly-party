@@ -40,6 +40,7 @@ export const PlayerIntentSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('USE_JAIL_CARD') }),
   z.object({ type: z.literal('BUY_PROPERTY') }),
   z.object({ type: z.literal('DECLINE_PROPERTY') }),
+  z.object({ type: z.literal('SKIP_UPGRADE') }),
   z.object({ type: z.literal('PLACE_BID'), amount: z.number().int().min(1).max(100000) }),
   z.object({ type: z.literal('PASS_AUCTION') }),
   z.object({ type: z.literal('BUILD_HOUSE'), tileIndex: z.number().int().min(0).max(39) }),

@@ -1,5 +1,5 @@
 import { GROUP_COLORS, GROUP_LABELS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
-import { getMortgageValue } from '@shared/engine/rules';
+import { canBuildHouse, getMortgageValue } from '@shared/engine/rules';
 import { useGameStore } from '../store/gameStore';
 
 export function TileActionModal() {
@@ -110,16 +110,16 @@ export function TileActionModal() {
     );
   }
 
-  // 3. Pending Buy Property OR Tile Inspection
-  const buyTileIndex =
+  // 3. Pending Buy/Upgrade Property OR Tile Inspection
+  const activeTileAction =
     canControlCurrent &&
     gameState.phase === 'TILE_ACTION' &&
     gameState.pendingTileAction &&
     gameState.pendingTileAction.playerId === currentPlayer?.id
-      ? gameState.pendingTileAction.tileIndex
+      ? gameState.pendingTileAction
       : null;
 
-  const targetTileIndex = buyTileIndex ?? inspectedTile;
+  const targetTileIndex = activeTileAction?.tileIndex ?? inspectedTile;
   if (targetTileIndex === null) return null;
 
   const tile = getTile(targetTileIndex);
@@ -128,13 +128,25 @@ export function TileActionModal() {
     ? gameState.players.find((p) => p.id === prop.ownerId)
     : null;
   const headerColor = tile.group ? GROUP_COLORS[tile.group] : '#0EA5E9';
-  const isBuyPrompt = buyTileIndex !== null && buyTileIndex === targetTileIndex;
+  const isBuyPrompt =
+    activeTileAction?.kind === 'BUY_OR_AUCTION' && activeTileAction.tileIndex === targetTileIndex;
+  const isUpgradePrompt =
+    activeTileAction?.kind === 'UPGRADE_PROPERTY' && activeTileAction.tileIndex === targetTileIndex;
+  const isActionPrompt = isBuyPrompt || isUpgradePrompt;
+
+  const currentHouses = prop?.houses ?? 0;
+  const nextHouses = Math.min(5, currentHouses + 1);
+  const nextUpgradeLabel = nextHouses === 5 ? 'Hotel' : `Rumah ke-${nextHouses}`;
+  const upgradeCheck =
+    isUpgradePrompt && currentPlayer
+      ? canBuildHouse(gameState, currentPlayer.id, tile.index)
+      : { ok: false };
 
   return (
     <div
       className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 p-3"
       onClick={() => {
-        if (!isBuyPrompt) setInspectedTile(null);
+        if (!isActionPrompt) setInspectedTile(null);
       }}
     >
       <div
@@ -241,6 +253,42 @@ export function TileActionModal() {
                 className="chubby-btn py-2 px-4 rounded-2xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-display font-bold text-xs border-b-4 border-amber-600 cursor-pointer"
               >
                 Lelang Saja
+              </button>
+            </div>
+          ) : isUpgradePrompt ? (
+            <div className="flex flex-col gap-2">
+              <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950">
+                <div>
+                  Bangunan saat ini:{' '}
+                  <span className="font-extrabold">
+                    {currentHouses === 5
+                      ? 'Hotel'
+                      : currentHouses > 0
+                      ? `${currentHouses} Rumah`
+                      : 'Tanah'}
+                  </span>
+                </div>
+                {tile.rent && (
+                  <div className="text-[11px] text-emerald-700 mt-0.5">
+                    Sewa naik: {formatRupiah(tile.rent[currentHouses])} →{' '}
+                    {formatRupiah(tile.rent[nextHouses])}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={!upgradeCheck.ok}
+                onClick={() => dispatchIntent({ type: 'BUILD_HOUSE', tileIndex: tile.index })}
+                className="chubby-btn py-2.5 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-sm border-b-4 border-emerald-700 disabled:opacity-45 cursor-pointer"
+              >
+                Bangun {nextUpgradeLabel} ({formatRupiah(tile.houseCost ?? 0)})
+              </button>
+              <button
+                type="button"
+                onClick={() => dispatchIntent({ type: 'SKIP_UPGRADE' })}
+                className="chubby-btn py-2 px-4 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-display font-bold text-xs border-b-4 border-slate-400 cursor-pointer"
+              >
+                Selesai / Lewati
               </button>
             </div>
           ) : (
