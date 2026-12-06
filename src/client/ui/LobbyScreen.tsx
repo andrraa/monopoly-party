@@ -542,7 +542,8 @@ export function LobbyScreen() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mt-2 overflow-y-auto pr-0.5 min-h-0">
+                <div className="mt-2 overflow-y-auto overscroll-contain touch-pan-y pr-0.5 min-h-0 flex-1">
+                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2 items-start">
                   {gameState.players.map((p) => (
                     <div
                       key={p.id}
@@ -616,6 +617,7 @@ export function LobbyScreen() {
                       )}
                     </div>
                   ))}
+                  </div>
                 </div>
               </div>
 
@@ -667,7 +669,8 @@ export function LobbyScreen() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 sm:gap-2 overflow-y-auto pr-0.5 min-h-0">
+                <div className="overflow-y-auto overscroll-contain touch-pan-y pr-0.5 min-h-0 flex-1">
+                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2 items-start">
                   {seats.map((seat, idx) => (
                     <div
                       key={seat.id}
@@ -741,6 +744,7 @@ export function LobbyScreen() {
                       </div>
                     </div>
                   ))}
+                  </div>
                 </div>
               </div>
 
