@@ -267,4 +267,52 @@ describe('Monopoly Party! Global Rules Engine', () => {
     expect(ended.state.phase).toBe('GAME_OVER');
     expect(ended.state.winnerId).toBe('p1');
   });
+
+  it('records structured lastPayment notice with building summary when paying rent to another player', () => {
+    let state = startGame(2);
+    // Give p2 monopoly on brown group (tiles 1 & 3) and 2 houses on tile 3
+    state.properties[1].ownerId = 'p2';
+    state.properties[3].ownerId = 'p2';
+    state.properties[3].houses = 2;
+
+    // Position p1 so any roll lands on tile 3 by searching a seed, or place directly via PAY_DEBT / roll
+    // Find a dice roll that lands p1 on tile 3
+    let rolledState = state;
+    for (let pos = 0; pos < 40; pos++) {
+      const candidate = structuredClone(state);
+      candidate.players[0].position = pos;
+      const res = applyIntent(candidate, 'p1', { type: 'ROLL_DICE' });
+      if (res.state.players[0].position === 3 && !res.state.players[0].inJail) {
+        rolledState = res.state;
+        break;
+      }
+    }
+
+    expect(rolledState.players[0].position).toBe(3);
+    expect(rolledState.lastPayment).toBeTruthy();
+    expect(rolledState.lastPayment?.fromPlayerId).toBe('p1');
+    expect(rolledState.lastPayment?.toPlayerId).toBe('p2');
+    expect(rolledState.lastPayment?.tileIndex).toBe(3);
+    expect(rolledState.lastPayment?.buildingSummary).toBe('2 Rumah');
+    expect(rolledState.lastPayment?.amount).toBeGreaterThan(0);
+  });
+
+  it('keeps Parkir Bebas as a safe resting space without cash change and logs the visit', () => {
+    const state = startGame(2);
+    const startCash = state.players[0].cash;
+    let landed = state;
+    for (let pos = 8; pos < 20; pos++) {
+      const candidate = structuredClone(state);
+      candidate.players[0].position = pos;
+      const res = applyIntent(candidate, 'p1', { type: 'ROLL_DICE' });
+      if (res.state.players[0].position === 20) {
+        landed = res.state;
+        break;
+      }
+    }
+
+    expect(landed.players[0].position).toBe(20);
+    expect(landed.players[0].cash).toBe(startCash);
+    expect(landed.logs.some((l) => l.message.includes('Parkir Bebas'))).toBe(true);
+  });
 });

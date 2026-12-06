@@ -1,4 +1,4 @@
-import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
+import { COLOR_GROUP_TILES, GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import {
   canBuildHouse,
   canMortgageProperty,
@@ -34,16 +34,25 @@ export function PropertyDrawer() {
       (gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt?.debtorId === actor.id));
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-2.5 sm:p-3">
-      <div className="chubby-card rounded-3xl max-w-3xl w-full max-h-[90dvh] p-3.5 sm:p-4 flex flex-col gap-2.5 text-slate-800">
-        <div className="flex items-center justify-between">
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-2.5 sm:p-3"
+      onClick={() => setActiveDrawer('none')}
+    >
+      <div
+        className="chubby-card rounded-3xl max-w-3xl w-full max-h-[90dvh] overflow-hidden p-3.5 sm:p-4 flex flex-col gap-2.5 text-slate-800"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between shrink-0">
           <div>
             <h3 className="font-display text-lg font-bold text-slate-900">
               Properti {actor.name} ({ownedIndices.length})
             </h3>
             <p className="text-xs font-bold text-slate-500">
-              Kas: {formatRupiah(actor.cash)} • Bank Stok: 🏠 {gameState.housesRemaining} | 🏨{' '}
-              {gameState.hotelsRemaining}
+              Kas: {formatRupiah(actor.cash)} • Stok Bank: {gameState.housesRemaining} Rumah |{' '}
+              {gameState.hotelsRemaining} Hotel
+            </p>
+            <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
+              Syarat bangun rumah: kuasai seluruh grup warna (monopoli), tidak ada yg digadai, &amp; sedang giliranmu.
             </p>
           </div>
           <button
@@ -60,15 +69,33 @@ export function PropertyDrawer() {
             Belum memiliki properti. Lempar dadu dan beli kota Nusantara!
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 overflow-y-auto pr-1">
+          <div className="min-h-0 flex-1 grid grid-cols-2 sm:grid-cols-3 gap-2 overflow-y-auto overscroll-contain touch-pan-y pr-1 pb-1">
             {ownedIndices.map((idx) => {
               const tile = getTile(idx);
               const prop = gameState.properties[idx];
-              const buildOk = isTurnOwner && canBuildHouse(gameState, actor.id, idx).ok;
+              const buildCheck = canBuildHouse(gameState, actor.id, idx);
+              const buildOk = isTurnOwner && buildCheck.ok;
               const sellOk = isTurnOwner && canSellHouse(gameState, actor.id, idx).ok;
               const mortOk = isTurnOwner && canMortgageProperty(gameState, actor.id, idx).ok;
               const unmortCheck = canUnmortgageProperty(gameState, actor.id, idx);
               const unmortOk = isTurnOwner && unmortCheck.ok;
+
+              const groupTiles = tile.group ? COLOR_GROUP_TILES[tile.group] : null;
+              const groupOwnedCount = groupTiles
+                ? groupTiles.filter((tIdx) => gameState.properties[tIdx]?.ownerId === actor.id).length
+                : 0;
+              const groupTotalCount = groupTiles?.length ?? 0;
+              const hasMonopoly = groupTotalCount > 0 && groupOwnedCount === groupTotalCount;
+              const buildBlockHint =
+                tile.type !== 'property'
+                  ? null
+                  : !isTurnOwner
+                  ? 'Hanya bisa bangun saat giliranmu.'
+                  : !buildCheck.ok
+                  ? !hasMonopoly
+                    ? `Butuh monopoli warna (${groupOwnedCount}/${groupTotalCount})`
+                    : buildCheck.reason ?? null
+                  : null;
 
               return (
                 <div
@@ -76,24 +103,37 @@ export function PropertyDrawer() {
                   className="rounded-2xl bg-white border-2 border-slate-200 overflow-hidden flex flex-col justify-between"
                 >
                   <div
-                    className="px-2.5 py-1.5 text-white flex items-center justify-between"
+                    className="px-2.5 py-1.5 text-white flex items-center justify-between gap-1"
                     style={{
                       backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#475569',
                     }}
                   >
                     <span className="font-display font-bold text-xs truncate">{tile.name}</span>
-                    <span className="text-[11px] font-extrabold">
-                      {prop.houses === 5
-                        ? '🏨'
-                        : prop.houses > 0
-                        ? `🏠×${prop.houses}`
-                        : prop.mortgaged
-                        ? 'GADAI'
-                        : ''}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {groupTotalCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-extrabold">
+                          {hasMonopoly ? 'Monopoli' : `${groupOwnedCount}/${groupTotalCount}`}
+                        </span>
+                      )}
+                      {prop.houses > 0 && (
+                        <span className="text-[11px] font-extrabold">
+                          {prop.houses === 5 ? '🏨' : `🏠×${prop.houses}`}
+                        </span>
+                      )}
+                      {prop.mortgaged && (
+                        <span className="px-1 rounded bg-black/35 text-[10px] font-extrabold">
+                          GADAI
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="p-2 flex flex-wrap gap-1.5">
+                    {buildBlockHint && (
+                      <div className="w-full text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-tight">
+                        {buildBlockHint}
+                      </div>
+                    )}
                     {tile.type === 'property' && (
                       <>
                         <button

@@ -40,6 +40,7 @@ import {
   getMortgageValue,
   getPlayerById,
   isTileTradeable,
+  ownsColorGroup,
 } from './rules';
 
 export interface ReduceResult {
@@ -122,6 +123,7 @@ export function createInitialGameState(
     lastDice: null,
     lastMoveFrom: null,
     lastCard: null,
+    lastPayment: null,
     pendingTileAction: null,
     auction: null,
     pendingAuctionQueue: [],
@@ -198,13 +200,45 @@ function sendPlayerToJail(state: GameState, player: PlayerState, reason: string)
   addLog(state, `${player.name} masuk Penjara! (${reason})`, 'jail', player.id);
 }
 
+function recordPlayerPayment(
+  state: GameState,
+  fromPlayerId: string,
+  toPlayerId: string | 'ALL_OTHERS',
+  amount: number,
+  reason: string,
+  tileIndex?: number,
+  buildingSummary?: string
+): void {
+  state.lastPayment = {
+    id: state.nextLogId,
+    fromPlayerId,
+    toPlayerId,
+    amount,
+    reason,
+    tileIndex,
+    buildingSummary,
+  };
+}
+
+function getRentBuildingSummary(state: GameState, tileIndex: number, ownerId: string): string {
+  const tile = getTile(tileIndex);
+  const prop = state.properties[tileIndex];
+  if (tile.type === 'transport') return 'Transportasi';
+  if (tile.type === 'utility') return 'Utilitas';
+  if (prop.houses === 5) return 'Hotel';
+  if (prop.houses > 0) return `${prop.houses} Rumah`;
+  if (tile.group && ownsColorGroup(state, ownerId, tile.group)) return 'Tanah Monopoli (2×)';
+  return 'Tanah';
+}
+
 function chargeOrDebt(
   state: GameState,
   debtor: PlayerState,
   creditorId: string | 'BANK',
   amount: number,
   reason: string,
-  afterPayMoveDice?: [number, number] | null
+  afterPayMoveDice?: [number, number] | null,
+  paymentMeta?: { tileIndex?: number; buildingSummary?: string }
 ): void {
   if (amount <= 0) {
     if (afterPayMoveDice) {
@@ -219,6 +253,15 @@ function chargeOrDebt(
       const creditor = getPlayerById(state, creditorId);
       if (creditor && !creditor.bankrupt) {
         creditor.cash += amount;
+        recordPlayerPayment(
+          state,
+          debtor.id,
+          creditor.id,
+          amount,
+          reason,
+          paymentMeta?.tileIndex,
+          paymentMeta?.buildingSummary
+        );
         addLog(
           state,
           `${debtor.name} membayar ${formatRupiah(amount)} kepada ${creditor.name} (${reason}).`,
@@ -426,6 +469,15 @@ function drawAndApplyCard(
         for (const other of others) {
           other.cash += eff.amount;
         }
+        if (others.length > 0) {
+          recordPlayerPayment(
+            state,
+            player.id,
+            others.length === 1 ? others[0].id : 'ALL_OTHERS',
+            eff.amount,
+            card.title
+          );
+        }
         addLog(
           state,
           `${player.name} membayar ${formatRupiah(eff.amount)} ke setiap pemain aktif.`,
@@ -452,6 +504,9 @@ function resolveLandedTile(
   if (tile.type === 'go' || tile.type === 'jail' || tile.type === 'freeParking') {
     state.rentMultiplierOverride = null;
     state.utilityRollOverride = null;
+    if (tile.type === 'freeParking') {
+      addLog(state, `${player.name} istirahat di Parkir Bebas — aman tanpa biaya.`, 'info', player.id);
+    }
     state.phase = 'TILE_ACTION';
     return;
   }
@@ -516,7 +571,11 @@ function resolveLandedTile(
     state.utilityRollOverride = null;
 
     if (rent > 0) {
-      chargeOrDebt(state, player, prop.ownerId, rent, `Sewa ${tile.name}`);
+      const buildingSummary = getRentBuildingSummary(state, tile.index, prop.ownerId);
+      chargeOrDebt(state, player, prop.ownerId, rent, `Sewa ${tile.name}`, null, {
+        tileIndex: tile.index,
+        buildingSummary,
+      });
       if (state.phase !== 'DEBT_RESOLUTION') {
         state.phase = 'TILE_ACTION';
       }
@@ -1142,6 +1201,7 @@ export function applyIntent(
         const creditor = getPlayerById(state, debt.creditorId);
         if (creditor && !creditor.bankrupt) {
           creditor.cash += debt.amount;
+          recordPlayerPayment(state, actor.id, creditor.id, debt.amount, debt.reason);
         }
       }
       addLog(state, `${actor.name} berhasil melunasi utang ${formatRupiah(debt.amount)}.`, 'money', actor.id);

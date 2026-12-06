@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import { calculateNetWorth, getPlayerProperties } from '@shared/engine/rules';
-import type { GameLogEntry, GameState, PlayerState } from '@shared/types/game';
+import type { GameLogEntry, GameState, PaymentNotice, PlayerState } from '@shared/types/game';
 import { getPawnMeta } from '../assets/manifest';
 import type { CameraPreset } from '../scene/GameCanvas';
+import { audioManager } from '../store/audioManager';
 import { useGameStore } from '../store/gameStore';
 import {
   isFullscreen,
@@ -224,6 +225,8 @@ export function HudOverlay() {
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [visibleLogId, setVisibleLogId] = useState<number | null>(null);
   const [turnFlashText, setTurnFlashText] = useState<string | null>(null);
+  const [activePaymentNotice, setActivePaymentNotice] = useState<PaymentNotice | null>(null);
+  const lastShownPaymentIdRef = useRef<number>(gameState.lastPayment?.id ?? 0);
   const canFullscreen = isFullscreenSupported();
 
   useEffect(() => subscribeFullscreenChange(setFsActive), []);
@@ -241,6 +244,21 @@ export function HudOverlay() {
     Boolean(currentPlayer) &&
     !currentPlayer.isBot &&
     (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
+
+  // Show player-to-player payment notification once dice/pawn finish landing
+  useEffect(() => {
+    const payment = gameState.lastPayment;
+    if (!payment || diceAnimating || pawnAnimating) return;
+    if (payment.id <= lastShownPaymentIdRef.current) return;
+    lastShownPaymentIdRef.current = payment.id;
+    setActivePaymentNotice(payment);
+    audioManager.play('coinPay');
+
+    const timer = window.setTimeout(() => {
+      setActivePaymentNotice((prev) => (prev?.id === payment.id ? null : prev));
+    }, 4800);
+    return () => clearTimeout(timer);
+  }, [gameState.lastPayment, diceAnimating, pawnAnimating]);
 
   // Show latest event briefly as a live tabletop ticker
   const latestLog = gameState.logs[gameState.logs.length - 1];
@@ -373,6 +391,25 @@ export function HudOverlay() {
     !currentPlayer.isBot &&
     (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
 
+  const paymentPayer = activePaymentNotice
+    ? gameState.players.find((p) => p.id === activePaymentNotice.fromPlayerId)
+    : null;
+  const paymentReceiver =
+    activePaymentNotice && activePaymentNotice.toPlayerId !== 'ALL_OTHERS'
+      ? gameState.players.find((p) => p.id === activePaymentNotice.toPlayerId)
+      : null;
+  const paymentPerspective = (() => {
+    if (!activePaymentNotice || mode !== 'online' || !localPlayerId) return 'neutral' as const;
+    if (activePaymentNotice.fromPlayerId === localPlayerId) return 'paid' as const;
+    if (
+      activePaymentNotice.toPlayerId === localPlayerId ||
+      activePaymentNotice.toPlayerId === 'ALL_OTHERS'
+    ) {
+      return 'received' as const;
+    }
+    return 'neutral' as const;
+  })();
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between safe-hud">
       {/* TOP BAR: Unified Horizontal Player Roster Strip + Compact Utility Controls */}
@@ -440,7 +477,7 @@ export function HudOverlay() {
           </div>
         </div>
 
-        {/* Floating Live Status / Event Ticker (centered, compact, never blocks corners) */}
+        {/* Floating Top-Center Notification Stack: Payment Toast, Auto-End Bar, Turn Status */}
         <div className="flex flex-col items-center gap-1">
           {mode === 'online' && netStatus !== 'connected' && (
             <div className="pointer-events-auto px-3 py-0.5 rounded-full bg-amber-500 text-white text-[11px] font-bold shadow">
@@ -458,130 +495,189 @@ export function HudOverlay() {
             </button>
           )}
 
-          {turnFlashText && !errorBanner && (
+          {/* Dedicated Player-to-Player Payment Notification Card */}
+          {activePaymentNotice && paymentPayer && (
+            <button
+              type="button"
+              onClick={() => setActivePaymentNotice(null)}
+              className={`pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-2xl border-2 shadow-lg max-w-[88vw] sm:max-w-md text-left cursor-pointer ${
+                paymentPerspective === 'paid'
+                  ? 'bg-rose-50/96 border-rose-400 text-rose-950'
+                  : paymentPerspective === 'received'
+                  ? 'bg-emerald-50/96 border-emerald-400 text-emerald-950'
+                  : 'bg-amber-50/96 border-amber-400 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center -space-x-1.5 shrink-0">
+                <span
+                  className="w-6 h-6 rounded-full border-2 border-white flex items-center justify-center text-[10px] font-display font-bold text-white shadow-sm"
+                  style={{ backgroundColor: paymentPayer.color }}
+                >
+                  {paymentPayer.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span
+                  className="w-6 h-6 rounded-full border-2 border-white flex items-center justify-center text-[10px] font-display font-bold text-white shadow-sm"
+                  style={{ backgroundColor: paymentReceiver?.color ?? '#0EA5E9' }}
+                >
+                  {paymentReceiver ? paymentReceiver.name.slice(0, 1).toUpperCase() : '★'}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="text-[11px] sm:text-xs font-extrabold truncate">
+                  {paymentPayer.name}{' '}
+                  <span className="opacity-65">→</span>{' '}
+                  {paymentReceiver ? paymentReceiver.name : 'Semua Pemain'}
+                </div>
+                <div className="text-[10px] sm:text-[11px] font-bold opacity-80 truncate">
+                  {activePaymentNotice.reason}
+                  {activePaymentNotice.buildingSummary
+                    ? ` • ${activePaymentNotice.buildingSummary}`
+                    : ''}
+                </div>
+              </div>
+
+              <div
+                className={`font-display font-bold text-sm sm:text-base tabular-nums shrink-0 ${
+                  paymentPerspective === 'paid'
+                    ? 'text-rose-600'
+                    : paymentPerspective === 'received'
+                    ? 'text-emerald-600'
+                    : 'text-amber-700'
+                }`}
+              >
+                {paymentPerspective === 'paid'
+                  ? `-${formatRupiah(activePaymentNotice.amount)}`
+                  : paymentPerspective === 'received'
+                  ? `+${formatRupiah(activePaymentNotice.amount)}`
+                  : formatRupiah(activePaymentNotice.amount)}
+              </div>
+            </button>
+          )}
+
+          {/* Auto-End Turn Strip (positioned below top bar so bottom board stays 100% clear) */}
+          {shouldAutoEnd && (
+            <div className="pointer-events-auto chubby-card rounded-2xl px-3 py-1.5 w-64 max-w-[82vw] flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-700">
+                <span className="truncate">
+                  {isAutoEndPaused
+                    ? 'Dijeda saat menu terbuka'
+                    : gameState.rolledDoublesThisTurn
+                    ? 'Angka Kembar! Lempar lagi...'
+                    : 'Giliran selesai otomatis...'}
+                </span>
+                <button
+                  type="button"
+                  onClick={finishTurnNow}
+                  className="chubby-btn px-2.5 py-0.5 rounded-lg bg-emerald-500 text-white font-display text-[11px] font-bold border-b-2 border-emerald-700 cursor-pointer shrink-0"
+                >
+                  {gameState.rolledDoublesThisTurn ? 'Lempar' : 'Selesai'}
+                </button>
+              </div>
+              <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-75 ${
+                    gameState.rolledDoublesThisTurn
+                      ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                      : 'bg-gradient-to-r from-sky-400 to-emerald-500'
+                  }`}
+                  style={{ width: `${Math.round(autoEndRatio * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {turnFlashText && !errorBanner && !activePaymentNotice && (
             <div className="px-4 py-1 rounded-full bg-emerald-500 text-white font-display font-bold text-xs sm:text-sm shadow-lg border-2 border-white/80">
               {turnFlashText}
             </div>
           )}
 
-          {!turnFlashText && !errorBanner && latestLog && visibleLogId === latestLog.id && (
-            <button
-              type="button"
-              onClick={() => setActiveDrawer('log')}
-              className={`pointer-events-auto px-3 py-1 rounded-full border text-[11px] sm:text-xs font-bold shadow-sm max-w-[82vw] sm:max-w-md truncate cursor-pointer ${getLogToneClass(
-                latestLog.kind
-              )}`}
-            >
-              {latestLog.message}
-            </button>
-          )}
+          {!turnFlashText &&
+            !errorBanner &&
+            !activePaymentNotice &&
+            !shouldAutoEnd &&
+            (latestLog && visibleLogId === latestLog.id ? (
+              <button
+                type="button"
+                onClick={() => setActiveDrawer('log')}
+                className={`pointer-events-auto px-3 py-1 rounded-full border text-[11px] sm:text-xs font-bold shadow-sm max-w-[76vw] sm:max-w-md truncate cursor-pointer ${getLogToneClass(
+                  latestLog.kind
+                )}`}
+              >
+                {latestLog.message}
+              </button>
+            ) : statusLabel ? (
+              <div className="px-3 py-1 rounded-full bg-white/85 border border-amber-200 shadow-sm flex items-center gap-1.5 text-[11px] font-display font-bold text-slate-700">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isMyActiveTurn ? 'animate-pulse' : ''
+                  }`}
+                  style={{ backgroundColor: currentPlayer?.color ?? '#0EA5E9' }}
+                />
+                <span>{statusLabel}</span>
+              </div>
+            ) : null)}
         </div>
       </div>
 
-      {/* BOTTOM COMMAND DOCK: Leaves bottom-left & bottom-right 3D board corners completely open */}
-      <div className="flex flex-col items-center gap-1.5">
-        {shouldAutoEnd && (
-          <div className="pointer-events-auto chubby-card rounded-2xl px-3 py-1.5 w-64 max-w-[88vw] flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-slate-700">
-              <span className="truncate">
-                {isAutoEndPaused
-                  ? 'Dijeda saat menu terbuka'
-                  : gameState.rolledDoublesThisTurn
-                  ? 'Angka Kembar! Lempar lagi...'
-                  : 'Giliran selesai otomatis...'}
-              </span>
-              <button
-                type="button"
-                onClick={finishTurnNow}
-                className="chubby-btn px-2.5 py-0.5 rounded-lg bg-emerald-500 text-white font-display text-[11px] font-bold border-b-2 border-emerald-700 cursor-pointer shrink-0"
-              >
-                {gameState.rolledDoublesThisTurn ? 'Lempar' : 'Selesai'}
-              </button>
-            </div>
-            <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-[width] duration-75 ${
-                  gameState.rolledDoublesThisTurn
-                    ? 'bg-gradient-to-r from-amber-400 to-orange-500'
-                    : 'bg-gradient-to-r from-sky-400 to-emerald-500'
-                }`}
-                style={{ width: `${Math.round(autoEndRatio * 100)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-2 py-1.5 rounded-full bg-amber-50/92 backdrop-blur-md border-2 border-amber-200 shadow-lg max-w-full">
-          {/* Active Turn / Wait Status Pill */}
-          <div className="flex items-center gap-1.5 pl-2 pr-1 min-w-0">
+      {/* RIGHT-SIDE VERTICAL ACTION RAIL: Sits on the open right margin so the bottom of the 3D board is never covered */}
+      <div
+        className="pointer-events-auto fixed top-1/2 -translate-y-1/2 flex flex-col gap-1.5 p-1.5 rounded-3xl bg-amber-50/90 backdrop-blur-md border-2 border-amber-200 shadow-lg"
+        style={{ right: 'max(8px, env(safe-area-inset-right))' }}
+      >
+        <button
+          type="button"
+          onClick={() => setActiveDrawer(activeDrawer === 'properties' ? 'none' : 'properties')}
+          aria-label="Properti"
+          className={`chubby-btn relative w-12 h-12 sm:w-14 sm:h-13 rounded-2xl flex flex-col items-center justify-center gap-0.5 font-display font-bold text-[10px] cursor-pointer ${
+            activeDrawer === 'properties'
+              ? 'bg-sky-500 text-white'
+              : 'bg-white text-slate-800 border border-slate-200 hover:bg-sky-50'
+          }`}
+        >
+          <HomeIcon />
+          <span>Aset</span>
+          {localOwnedCount > 0 && (
             <span
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                isMyActiveTurn ? 'animate-pulse' : ''
-              }`}
-              style={{ backgroundColor: currentPlayer?.color ?? '#0EA5E9' }}
-            />
-            <span className="font-display font-bold text-[11px] sm:text-xs text-slate-800 truncate max-w-[140px] sm:max-w-[200px]">
-              {statusLabel}
-            </span>
-          </div>
-
-          <span className="h-5 w-px bg-amber-200 shrink-0" />
-
-          {/* Thumb-friendly Quick Actions */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveDrawer(activeDrawer === 'properties' ? 'none' : 'properties')}
-              className={`chubby-btn min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full font-display font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+              className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-extrabold shadow ${
                 activeDrawer === 'properties'
-                  ? 'bg-sky-500 text-white'
-                  : 'bg-white text-slate-800 border border-slate-200 hover:bg-sky-50'
+                  ? 'bg-amber-400 text-amber-950'
+                  : 'bg-sky-500 text-white'
               }`}
             >
-              <HomeIcon />
-              <span>Properti</span>
-              {localOwnedCount > 0 && (
-                <span
-                  className={`px-1.5 rounded-full text-[10px] font-extrabold ${
-                    activeDrawer === 'properties'
-                      ? 'bg-white/25 text-white'
-                      : 'bg-sky-100 text-sky-700'
-                  }`}
-                >
-                  {localOwnedCount}
-                </span>
-              )}
-            </button>
+              {localOwnedCount}
+            </span>
+          )}
+        </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveDrawer(activeDrawer === 'trade' ? 'none' : 'trade')}
-              className={`chubby-btn min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full font-display font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
-                activeDrawer === 'trade'
-                  ? 'bg-sky-500 text-white'
-                  : 'bg-white text-slate-800 border border-slate-200 hover:bg-sky-50'
-              }`}
-            >
-              <SwapIcon />
-              <span>Trade</span>
-            </button>
+        <button
+          type="button"
+          onClick={() => setActiveDrawer(activeDrawer === 'trade' ? 'none' : 'trade')}
+          aria-label="Trade"
+          className={`chubby-btn w-12 h-12 sm:w-14 sm:h-13 rounded-2xl flex flex-col items-center justify-center gap-0.5 font-display font-bold text-[10px] cursor-pointer ${
+            activeDrawer === 'trade'
+              ? 'bg-sky-500 text-white'
+              : 'bg-white text-slate-800 border border-slate-200 hover:bg-sky-50'
+          }`}
+        >
+          <SwapIcon />
+          <span>Trade</span>
+        </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveDrawer(activeDrawer === 'log' ? 'none' : 'log')}
-              aria-label="Riwayat Log"
-              title="Riwayat Log"
-              className={`chubby-btn min-h-[36px] w-9 sm:w-auto sm:px-2.5 py-1.5 rounded-full font-display font-bold text-xs flex items-center justify-center gap-1 cursor-pointer ${
-                activeDrawer === 'log'
-                  ? 'bg-sky-500 text-white'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-sky-50'
-              }`}
-            >
-              <HistoryIcon />
-              <span className="hidden sm:inline">Log</span>
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={() => setActiveDrawer(activeDrawer === 'log' ? 'none' : 'log')}
+          aria-label="Riwayat Log"
+          className={`chubby-btn w-12 h-12 sm:w-14 sm:h-13 rounded-2xl flex flex-col items-center justify-center gap-0.5 font-display font-bold text-[10px] cursor-pointer ${
+            activeDrawer === 'log'
+              ? 'bg-sky-500 text-white'
+              : 'bg-white text-slate-700 border border-slate-200 hover:bg-sky-50'
+          }`}
+        >
+          <HistoryIcon />
+          <span>Log</span>
+        </button>
       </div>
 
       {/* Player Inspector Popover (tap any player chip in top strip) */}

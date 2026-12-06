@@ -41,9 +41,8 @@ function DiceTrayAnchorProjector({
     const rawX = (projVecRef.current.x * 0.5 + 0.5) * size.width;
     const rawY = (-projVecRef.current.y * 0.5 + 0.5) * size.height;
 
-    const bottomMargin = size.height < 430 ? 96 : 84;
-    const x = Math.max(92, Math.min(size.width - 92, rawX));
-    const y = Math.max(58, Math.min(size.height - bottomMargin, rawY));
+    const x = Math.max(92, Math.min(size.width - 104, rawX));
+    const y = Math.max(58, Math.min(size.height - 56, rawY));
 
     el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`;
   });

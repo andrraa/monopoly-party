@@ -88,7 +88,7 @@ export const BOARD_TILES: readonly TileDef[] = [
     houseCost: 50,
     rent: [8, 40, 100, 300, 450, 600],
   },
-  { index: 10, name: 'Penjara / Lewat', shortName: 'PENJARA', type: 'jail' },
+  { index: 10, name: 'Penjara / Lewat', shortName: 'PENJARA', type: 'jail', subtitle: 'Hanya berkunjung jika lewat; masuk sel perlu angka kembar atau denda Rp 50K.' },
   {
     index: 11,
     name: 'Pontianak',
@@ -152,7 +152,7 @@ export const BOARD_TILES: readonly TileDef[] = [
     houseCost: 100,
     rent: [16, 80, 220, 600, 800, 1000],
   },
-  { index: 20, name: 'Parkir Bebas', shortName: 'PARKIR', type: 'freeParking' },
+  { index: 20, name: 'Parkir Bebas', shortName: 'PARKIR', type: 'freeParking', subtitle: 'Zona istirahat aman (Global Rules) — tidak ada biaya atau hadiah uang.' },
   {
     index: 21,
     name: 'Ambon',
@@ -216,7 +216,7 @@ export const BOARD_TILES: readonly TileDef[] = [
     houseCost: 150,
     rent: [24, 120, 360, 850, 1025, 1200],
   },
-  { index: 30, name: 'Masuk Penjara!', shortName: 'MASUK SEL', type: 'goToJail' },
+  { index: 30, name: 'Masuk Penjara!', shortName: 'MASUK SEL', type: 'goToJail', subtitle: 'Langsung masuk Penjara tanpa melewati MULAI.' },
   {
     index: 31,
     name: 'Bandung',

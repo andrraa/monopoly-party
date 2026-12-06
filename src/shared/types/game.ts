@@ -151,6 +151,16 @@ export interface GameSettings {
   turnTimerSec: number; // 0 = unlimited, >0 = timer in seconds
 }
 
+export interface PaymentNotice {
+  id: number;
+  fromPlayerId: string;
+  toPlayerId: string | 'ALL_OTHERS';
+  amount: number;
+  reason: string;
+  tileIndex?: number;
+  buildingSummary?: string;
+}
+
 export interface GameState {
   phase: GamePhase;
   settings: GameSettings;
@@ -168,6 +178,7 @@ export interface GameState {
   lastDice: [number, number] | null;
   lastMoveFrom: number | null;
   lastCard: DrawnCardSnapshot | null;
+  lastPayment?: PaymentNotice | null;
   pendingTileAction: PendingTileAction | null;
   auction: AuctionState | null;
   pendingAuctionQueue: number[];

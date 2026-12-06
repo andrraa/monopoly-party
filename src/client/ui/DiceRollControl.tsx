@@ -111,6 +111,13 @@ export function DiceRollControl() {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
+      {/* Jail status guidance so players understand doubles roll vs fine */}
+      {currentPlayer.inJail && !isCharging && (
+        <div className="px-3 py-1 rounded-full bg-rose-600/95 text-white text-[10px] sm:text-[11px] font-bold shadow-md text-center max-w-[260px]">
+          Di Penjara ({currentPlayer.jailTurns}/3) • Cari dadu KEMBAR untuk bebas, atau bayar denda
+        </div>
+      )}
+
       {/* Power Gauge floating above the button while charging */}
       {isCharging && (
         <div className="chubby-card rounded-2xl px-3 py-1.5 w-48 flex flex-col gap-1 shadow-xl">
@@ -174,6 +181,8 @@ export function DiceRollControl() {
         >
           {isCharging
             ? '⚡ LEPAS DADU!'
+            : currentPlayer.inJail
+            ? `🎲 CARI KEMBAR (${currentPlayer.jailTurns + 1}/3)`
             : mode === 'pass_and_play'
             ? `🎲 ${currentPlayer.name}: KOCOK`
             : '🎲 TAHAN & KOCOK'}

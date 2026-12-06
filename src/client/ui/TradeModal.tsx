@@ -137,9 +137,15 @@ export function TradeModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-2.5 sm:p-3">
-      <div className="chubby-card rounded-3xl max-w-3xl w-full max-h-[90dvh] p-3.5 sm:p-4 flex flex-col gap-2.5 text-slate-800">
-        <div className="flex items-center justify-between">
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-2.5 sm:p-3"
+      onClick={() => setActiveDrawer('none')}
+    >
+      <div
+        className="chubby-card rounded-3xl max-w-3xl w-full max-h-[90dvh] overflow-hidden p-3.5 sm:p-4 flex flex-col gap-2.5 text-slate-800"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <h3 className="font-display text-lg font-bold">Trade Properti</h3>
             {partners.length > 0 && (
@@ -174,7 +180,7 @@ export function TradeModal() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-3 overflow-y-auto">
+            <div className="min-h-0 flex-1 grid grid-cols-2 gap-3 overflow-y-auto overscroll-contain touch-pan-y pr-1">
               {/* Left: Your Offer */}
               <div className="p-2.5 rounded-2xl bg-white border-2 border-emerald-200 space-y-2">
                 <div className="font-display font-bold text-xs text-emerald-700">
