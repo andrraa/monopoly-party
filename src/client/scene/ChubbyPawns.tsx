@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
-import type { GameState, PawnId, PlayerState } from '@shared/types/game';
+import type { GameState, MoveAnimationStep, MoveTrace, PawnId, PlayerState } from '@shared/types/game';
 import { ChubbyModel } from '../assets/ChubbyModel';
 import { getPawnMeta } from '../assets/manifest';
 import { audioManager } from '../store/audioManager';
@@ -190,8 +190,10 @@ interface SinglePawnProps {
   slotIndex: number;
   isCurrentTurn: boolean;
   diceAnimating: boolean;
+  moveTrace?: MoveTrace | null;
   activePawnPosRef?: React.MutableRefObject<THREE.Vector3>;
   onAnimationChange?: (animating: boolean) => void;
+  onPassedGo?: (playerId: string) => void;
 }
 
 function normalizeAngleDiff(diff: number): number {
@@ -206,8 +208,10 @@ function AnimatedPawn({
   slotIndex,
   isCurrentTurn,
   diceAnimating,
+  moveTrace,
   activePawnPosRef,
   onAnimationChange,
+  onPassedGo,
 }: SinglePawnProps) {
   const groupRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
@@ -215,13 +219,14 @@ function AnimatedPawn({
 
   const animRef = useRef({
     displayPos: player.position,
-    stepQueue: [] as number[],
+    stepQueue: [] as MoveAnimationStep[],
     stepProgress: 0,
     stepPause: 0,
     squash: 0,
     facingY: 0,
     isMoving: false,
     initialized: false,
+    lastTraceId: moveTrace?.id ?? 0,
   });
   const initialPos = useRef(getPawnWorldPosition(player.position, slotIndex, player.inJail));
   const targetVecRef = useRef(new THREE.Vector3());
@@ -257,25 +262,39 @@ function AnimatedPawn({
     const anim = animRef.current;
     if (!anim.initialized) {
       anim.displayPos = player.position;
+      anim.lastTraceId = moveTrace?.id ?? 0;
       anim.initialized = true;
       return;
     }
 
+    // Prefer explicit sequential trace (so Go-To-Jail / Chance cards walk to trigger tile FIRST, then warp!)
+    if (
+      moveTrace &&
+      moveTrace.playerId === player.id &&
+      moveTrace.id !== anim.lastTraceId &&
+      moveTrace.steps.length > 0
+    ) {
+      anim.lastTraceId = moveTrace.id;
+      for (const step of moveTrace.steps) {
+        anim.stepQueue.push({ ...step });
+      }
+      return;
+    }
+
     const lastTarget =
-      anim.stepQueue.length > 0 ? anim.stepQueue[anim.stepQueue.length - 1] : anim.displayPos;
+      anim.stepQueue.length > 0 ? anim.stepQueue[anim.stepQueue.length - 1].tile : anim.displayPos;
 
     if (lastTarget === player.position) return;
 
-    // If going straight to jail, jump directly; otherwise step tile-by-tile
     const dist = (player.position - lastTarget + 40) % 40;
     if (player.inJail || dist > 14) {
-      anim.stepQueue.push(player.position);
+      anim.stepQueue.push({ tile: player.position, kind: 'warp', pauseBefore: 0.3 });
     } else {
       for (let i = 1; i <= dist; i++) {
-        anim.stepQueue.push((lastTarget + i) % 40);
+        anim.stepQueue.push({ tile: (lastTarget + i) % 40, kind: 'hop' });
       }
     }
-  }, [player.position, player.inJail]);
+  }, [player.position, player.inJail, player.id, moveTrace]);
 
   useFrame(({ clock }, delta) => {
     if (!groupRef.current || !bodyRef.current) return;
@@ -289,15 +308,23 @@ function AnimatedPawn({
     }
 
     if (shouldWalk) {
+      const currentStep = anim.stepQueue[0];
+      if (currentStep.pauseBefore && currentStep.pauseBefore > 0 && anim.stepProgress === 0) {
+        anim.stepPause = currentStep.pauseBefore;
+        currentStep.pauseBefore = 0;
+      }
+
       if (anim.stepPause > 0) {
         anim.stepPause = Math.max(0, anim.stepPause - dt);
       } else {
-        const nextTile = anim.stepQueue[0];
+        const nextTile = currentStep.tile;
+        const isWarp = currentStep.kind === 'warp';
+        const isFinalStep = anim.stepQueue.length === 1;
         const fromPos = getPawnWorldPosition(anim.displayPos, slotIndex, false);
         const toPos = getPawnWorldPosition(
           nextTile,
           slotIndex,
-          nextTile === player.position && player.inJail
+          isFinalStep && nextTile === player.position && player.inJail
         );
 
         // Smooth facing angle toward walk direction
@@ -308,14 +335,18 @@ function AnimatedPawn({
           anim.facingY += normalizeAngleDiff(targetYaw - anim.facingY) * Math.min(1, dt * 12);
         }
 
-        anim.stepProgress += dt * 2.45;
+        const speed = isWarp ? 1.45 : 2.55;
+        anim.stepProgress += dt * speed;
         if (anim.stepProgress >= 1) {
           anim.displayPos = nextTile;
           anim.stepQueue.shift();
           anim.stepProgress = 0;
-          anim.stepPause = anim.stepQueue.length > 0 ? 0.065 : 0;
-          anim.squash = 1;
+          anim.stepPause = anim.stepQueue.length > 0 ? 0.06 : 0;
+          anim.squash = isWarp ? 1.2 : 1;
           audioManager.play('hop');
+          if (currentStep.passedGo) {
+            onPassedGo?.(player.id);
+          }
           groupRef.current.position.set(toPos[0], toPos[1], toPos[2]);
           if (anim.stepQueue.length === 0) {
             anim.isMoving = false;
@@ -326,7 +357,8 @@ function AnimatedPawn({
           const ease = t * t * (3 - 2 * t);
           const x = THREE.MathUtils.lerp(fromPos[0], toPos[0], ease);
           const z = THREE.MathUtils.lerp(fromPos[2], toPos[2], ease);
-          const arc = Math.pow(Math.sin(t * Math.PI), 0.85) * 0.46;
+          const arcHeight = isWarp ? 1.65 : 0.46;
+          const arc = Math.pow(Math.sin(t * Math.PI), 0.85) * arcHeight;
           groupRef.current.position.set(x, fromPos[1] + arc, z);
         }
       }
@@ -405,6 +437,7 @@ interface ChubbyPawnsProps {
   diceAnimating: boolean;
   activePawnPosRef?: React.MutableRefObject<THREE.Vector3>;
   onPawnAnimatingChange?: (animating: boolean) => void;
+  onPawnPassedGo?: (playerId: string) => void;
 }
 
 export function ChubbyPawns({
@@ -412,6 +445,7 @@ export function ChubbyPawns({
   diceAnimating,
   activePawnPosRef,
   onPawnAnimatingChange,
+  onPawnPassedGo,
 }: ChubbyPawnsProps) {
   const currentId = gameState.players[gameState.currentPlayerIndex]?.id;
   const movingIdsRef = useRef<Set<string>>(new Set());
@@ -460,8 +494,10 @@ export function ChubbyPawns({
           slotIndex={idx}
           isCurrentTurn={player.id === currentId}
           diceAnimating={diceAnimating}
+          moveTrace={gameState.lastMoveTrace}
           activePawnPosRef={player.id === currentId ? activePawnPosRef : undefined}
           onAnimationChange={getPawnCallback(player.id)}
+          onPassedGo={onPawnPassedGo}
         />
       ))}
     </group>

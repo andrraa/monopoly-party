@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { PLAYER_COLORS } from '@shared/data/boardIndonesia';
+import { GO_SALARY, PLAYER_COLORS } from '@shared/data/boardIndonesia';
 import { chooseBotIntent } from '@shared/engine/botAi';
 import { applyIntent, createInitialGameState } from '@shared/engine/gameReducer';
 import type {
@@ -9,6 +9,7 @@ import type {
   LobbySeatConfig,
   PawnId,
   PlayerIntent,
+  PlayerState,
 } from '@shared/types/game';
 import type { CameraPreset } from '../scene/GameCanvas';
 import { audioManager } from './audioManager';
@@ -46,6 +47,9 @@ interface GameStoreState {
   lastRollPower: number;
   diceAnimating: boolean;
   pawnAnimating: boolean;
+  awaitingPawnMove: boolean;
+  displayCash: Record<string, number>;
+  goBonusNotice: { id: number; playerName: string } | null;
 
   setCameraPreset: (preset: CameraPreset) => void;
   toggleLowQuality: () => void;
@@ -54,6 +58,7 @@ interface GameStoreState {
   setActiveDrawer: (drawer: ActiveDrawer) => void;
   setDiceAnimating: (animating: boolean) => void;
   setPawnAnimating: (animating: boolean) => void;
+  handlePawnPassedGo: (playerId: string) => void;
   clearError: () => void;
   clearInviteRoomCode: () => void;
 
@@ -82,6 +87,16 @@ const DEFAULT_SEATS: LobbySeatConfig[] = [
 
 let botTimer: number | null = null;
 let netClient: OnlineRoomClient | null = null;
+let goBonusTimer: number | null = null;
+let awaitingMoveFallbackTimer: number | null = null;
+
+function snapshotCash(players: PlayerState[]): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const p of players) {
+    map[p.id] = p.cash;
+  }
+  return map;
+}
 
 function clearBotTimer() {
   if (botTimer !== null) {
@@ -92,7 +107,7 @@ function clearBotTimer() {
 
 function playIntentAudio(prev: GameState, next: GameState, intent: PlayerIntent) {
   if (intent.type === 'ROLL_DICE') audioManager.play('dice');
-  else if (intent.type === 'BUY_PROPERTY') audioManager.play('buy');
+  else if (intent.type === 'BUY_PROPERTY' || intent.type === 'TAKEOVER_PROPERTY') audioManager.play('buy');
   else if (intent.type === 'BUILD_HOUSE') audioManager.play('build');
   else if (intent.type === 'PLACE_BID') audioManager.play('gavel');
   else if (intent.type === 'PAY_JAIL_FINE' || intent.type === 'PAY_DEBT') audioManager.play('coinPay');
@@ -169,14 +184,31 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             audioManager.play('win');
           }
           const isTerminalOrLobby = nextState.phase === 'LOBBY' || nextState.phase === 'GAME_OVER';
-          set((s) => ({
-            gameState: nextState,
-            hostPlayerId,
-            screen: nextState.phase === 'LOBBY' ? 'lobby' : 'game',
-            rollSeq: rolledNow ? s.rollSeq + 1 : s.rollSeq,
-            diceAnimating: isTerminalOrLobby ? false : rolledNow ? true : s.diceAnimating,
-            pawnAnimating: isTerminalOrLobby ? false : s.pawnAnimating,
-          }));
+          const hasNewMoveTrace =
+            Boolean(nextState.lastMoveTrace?.steps.length) &&
+            nextState.lastMoveTrace?.id !== prev.lastMoveTrace?.id;
+          set((s) => {
+            const keepFrozenCash =
+              !isTerminalOrLobby && (rolledNow || s.diceAnimating || s.pawnAnimating || s.awaitingPawnMove);
+            return {
+              gameState: nextState,
+              hostPlayerId,
+              screen: nextState.phase === 'LOBBY' ? 'lobby' : 'game',
+              rollSeq: rolledNow ? s.rollSeq + 1 : s.rollSeq,
+              diceAnimating: isTerminalOrLobby ? false : rolledNow ? true : s.diceAnimating,
+              pawnAnimating: isTerminalOrLobby ? false : s.pawnAnimating,
+              awaitingPawnMove: isTerminalOrLobby
+                ? false
+                : rolledNow && hasNewMoveTrace
+                ? true
+                : s.awaitingPawnMove,
+              displayCash: keepFrozenCash
+                ? Object.keys(s.displayCash).length > 0
+                  ? s.displayCash
+                  : snapshotCash(prev.players)
+                : snapshotCash(nextState.players),
+            };
+          });
         },
         onError: (message) => set({ errorBanner: message }),
         onStatus: (netStatus) => set({ netStatus }),
@@ -204,6 +236,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     lastRollPower: 0.65,
     diceAnimating: false,
     pawnAnimating: false,
+    awaitingPawnMove: false,
+    displayCash: {},
+    goBonusNotice: null,
 
     setCameraPreset: (cameraPreset) => set({ cameraPreset }),
     toggleLowQuality: () => set((s) => ({ lowQuality: !s.lowQuality })),
@@ -216,12 +251,59 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     setInspectedTile: (inspectedTile) => set({ inspectedTile }),
     setActiveDrawer: (activeDrawer) => set({ activeDrawer }),
     setDiceAnimating: (diceAnimating) => {
-      set({ diceAnimating });
-      if (!diceAnimating) scheduleLocalBotStep();
+      if (awaitingMoveFallbackTimer !== null) {
+        clearTimeout(awaitingMoveFallbackTimer);
+        awaitingMoveFallbackTimer = null;
+      }
+      set((s) => {
+        const shouldSyncCashNow = !diceAnimating && !s.pawnAnimating && !s.awaitingPawnMove;
+        return {
+          diceAnimating,
+          displayCash: shouldSyncCashNow ? snapshotCash(s.gameState.players) : s.displayCash,
+        };
+      });
+      if (!diceAnimating) {
+        if (get().awaitingPawnMove) {
+          awaitingMoveFallbackTimer = window.setTimeout(() => {
+            const latest = get();
+            if (latest.awaitingPawnMove && !latest.pawnAnimating) {
+              set({ awaitingPawnMove: false, displayCash: snapshotCash(latest.gameState.players) });
+              scheduleLocalBotStep();
+            }
+          }, 300);
+        } else {
+          scheduleLocalBotStep();
+        }
+      }
     },
     setPawnAnimating: (pawnAnimating) => {
-      set({ pawnAnimating });
+      if (pawnAnimating && awaitingMoveFallbackTimer !== null) {
+        clearTimeout(awaitingMoveFallbackTimer);
+        awaitingMoveFallbackTimer = null;
+      }
+      set((s) => ({
+        pawnAnimating,
+        awaitingPawnMove: false,
+        displayCash: !pawnAnimating && !s.diceAnimating ? snapshotCash(s.gameState.players) : s.displayCash,
+      }));
       if (!pawnAnimating) scheduleLocalBotStep();
+    },
+    handlePawnPassedGo: (playerId) => {
+      const player = get().gameState.players.find((p) => p.id === playerId);
+      if (!player) return;
+      audioManager.play('buy');
+      if (goBonusTimer !== null) clearTimeout(goBonusTimer);
+      const id = Date.now();
+      set((s) => ({
+        displayCash: {
+          ...s.displayCash,
+          [playerId]: (s.displayCash[playerId] ?? Math.max(0, player.cash - GO_SALARY)) + GO_SALARY,
+        },
+        goBonusNotice: { id, playerName: player.name },
+      }));
+      goBonusTimer = window.setTimeout(() => {
+        set((s) => (s.goBonusNotice?.id === id ? { goBonusNotice: null } : s));
+      }, 2600);
     },
     clearError: () => set({ errorBanner: null }),
     clearInviteRoomCode: () => {
@@ -250,6 +332,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         lastRollPower: 0.65,
         diceAnimating: false,
         pawnAnimating: false,
+        awaitingPawnMove: false,
+        displayCash: snapshotCash(started.players),
+        goBonusNotice: null,
       });
       scheduleLocalBotStep();
     },
@@ -368,6 +453,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         lastRollPower: 0.65,
         diceAnimating: false,
         pawnAnimating: false,
+        awaitingPawnMove: false,
+        displayCash: {},
+        goBonusNotice: null,
       });
     },
 
@@ -407,15 +495,24 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           0.15,
           Math.min(1, rollPower ?? 0.45 + Math.random() * 0.45)
         );
+        const hasNewMoveTrace =
+          Boolean(res.state.lastMoveTrace?.steps.length) &&
+          res.state.lastMoveTrace?.id !== gameState.lastMoveTrace?.id;
         set((s) => ({
           gameState: res.state,
           errorBanner: null,
           rollSeq: s.rollSeq + 1,
           lastRollPower: power,
           diceAnimating: true,
+          awaitingPawnMove: hasNewMoveTrace,
+          displayCash: snapshotCash(gameState.players),
         }));
       } else {
-        set({ gameState: res.state, errorBanner: null });
+        set({
+          gameState: res.state,
+          errorBanner: null,
+          displayCash: snapshotCash(res.state.players),
+        });
       }
       scheduleLocalBotStep();
     },

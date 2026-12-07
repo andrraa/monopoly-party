@@ -47,11 +47,96 @@ export function getGroupHouseRange(
   return { min: Math.min(...counts), max: Math.max(...counts) };
 }
 
-export function canBuildHouse(
+export function isLandmark(prop: PropertyState | undefined): boolean {
+  return (prop?.houses ?? 0) >= 5;
+}
+
+export function getMaxRegularHousesForPlayer(player: PlayerState): number {
+  return (player.laps ?? 0) >= 1 ? 3 : 2;
+}
+
+export function getTakeoverCost(state: GameState, tileIndex: number): number {
+  const tile = getTile(tileIndex);
+  const prop = state.properties[tileIndex];
+  if (!tile.price || !prop) return 0;
+  const houseInvest = Math.min(prop.houses, 3) * (tile.houseCost ?? 0);
+  return (tile.price + houseInvest) * 2;
+}
+
+export function canTakeoverProperty(
   state: GameState,
   playerId: string,
   tileIndex: number
-): { ok: boolean; reason?: string } {
+): { ok: boolean; cost: number; reason?: string } {
+  const tile = getTile(tileIndex);
+  const prop = state.properties[tileIndex];
+  const player = getPlayerById(state, playerId);
+  const cost = getTakeoverCost(state, tileIndex);
+
+  if (tile.type !== 'property' || !tile.price) {
+    return { ok: false, cost: 0, reason: 'Hanya kota properti yang bisa diambil alih.' };
+  }
+  if (!prop || !prop.ownerId || prop.ownerId === playerId) {
+    return { ok: false, cost: 0, reason: 'Bukan properti milik lawan.' };
+  }
+  if (prop.mortgaged) {
+    return { ok: false, cost: 0, reason: 'Properti sedang digadai.' };
+  }
+  if (isLandmark(prop)) {
+    return { ok: false, cost: 0, reason: 'Landmark tidak bisa diambil alih.' };
+  }
+  if (!player || player.bankrupt || player.cash < cost) {
+    return { ok: false, cost, reason: 'Uang tunai tidak cukup untuk ambil alih.' };
+  }
+  return { ok: true, cost };
+}
+
+export function getAllowedUpgradeTargets(
+  state: GameState,
+  playerId: string,
+  tileIndex: number
+): number[] {
+  const tile = getTile(tileIndex);
+  const prop = state.properties[tileIndex];
+  const player = getPlayerById(state, playerId);
+  if (
+    tile.type !== 'property' ||
+    !tile.houseCost ||
+    !prop ||
+    !player ||
+    player.bankrupt ||
+    prop.ownerId !== playerId ||
+    prop.mortgaged ||
+    prop.houses >= 5
+  ) {
+    return [];
+  }
+
+  // Revisit on a 3-house city unlocks Landmark (5)
+  if (prop.houses === 3) {
+    if (state.hotelsRemaining >= 1 && player.cash >= tile.houseCost) {
+      return [5];
+    }
+    return [];
+  }
+
+  const maxRegular = getMaxRegularHousesForPlayer(player);
+  const targets: number[] = [];
+  for (let target = prop.houses + 1; target <= maxRegular; target++) {
+    const needed = target - prop.houses;
+    if (needed <= state.housesRemaining && player.cash >= needed * tile.houseCost) {
+      targets.push(target);
+    }
+  }
+  return targets;
+}
+
+export function canBuildHouse(
+  state: GameState,
+  playerId: string,
+  tileIndex: number,
+  targetHouses?: number
+): { ok: boolean; target?: number; cost?: number; reason?: string } {
   const tile = getTile(tileIndex);
   if (tile.type !== 'property' || !tile.group || !tile.houseCost) {
     return { ok: false, reason: 'Bukan petak properti bangunan.' };
@@ -65,18 +150,42 @@ export function canBuildHouse(
     return { ok: false, reason: 'Tebus gadai properti ini terlebih dahulu.' };
   }
   if (prop.houses >= 5) {
-    return { ok: false, reason: 'Sudah mencapai Hotel maksimal.' };
+    return { ok: false, reason: 'Sudah menjadi Landmark maksimal.' };
   }
-  if (prop.houses < 4 && state.housesRemaining < 1) {
+
+  const desired = targetHouses ?? (prop.houses === 3 ? 5 : prop.houses + 1);
+  if (desired === 5) {
+    if (prop.houses !== 3) {
+      return { ok: false, reason: 'Bangun 3 Rumah dulu lalu kunjungi lagi untuk Landmark.' };
+    }
+    if (state.hotelsRemaining < 1) {
+      return { ok: false, reason: 'Stok Landmark di Bank habis.' };
+    }
+    if (player.cash < tile.houseCost) {
+      return { ok: false, reason: 'Uang tunai tidak cukup.' };
+    }
+    return { ok: true, target: 5, cost: tile.houseCost };
+  }
+
+  const maxRegular = getMaxRegularHousesForPlayer(player);
+  if (desired <= prop.houses || desired > maxRegular) {
+    return {
+      ok: false,
+      reason:
+        maxRegular === 2
+          ? 'Putaran pertama maksimal 2 Rumah (lewati MULAI untuk Rumah ke-3).'
+          : 'Maksimal 3 Rumah sebelum membangun Landmark saat kunjungan berikutnya.',
+    };
+  }
+  const needed = desired - prop.houses;
+  if (state.housesRemaining < needed) {
     return { ok: false, reason: 'Stok Rumah di Bank habis (maks 32).' };
   }
-  if (prop.houses === 4 && state.hotelsRemaining < 1) {
-    return { ok: false, reason: 'Stok Hotel di Bank habis (maks 12).' };
-  }
-  if (player.cash < tile.houseCost) {
+  const cost = needed * tile.houseCost;
+  if (player.cash < cost) {
     return { ok: false, reason: 'Uang tunai tidak cukup.' };
   }
-  return { ok: true };
+  return { ok: true, target: desired, cost };
 }
 
 export function canSellHouse(
@@ -96,8 +205,7 @@ export function canSellHouse(
   if (prop.houses <= 0) {
     return { ok: false, reason: 'Tidak ada bangunan untuk dijual.' };
   }
-  if (prop.houses === 5 && state.housesRemaining < 4) {
-    // Bank lacks 4 houses to break 1 hotel into 4 houses: liquidate the hotel on this tile cleanly
+  if (prop.houses === 5 && state.housesRemaining < 3) {
     return { ok: true, sellsAllOnTile: true };
   }
   return { ok: true, sellsAllOnTile: false };

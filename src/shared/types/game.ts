@@ -67,6 +67,7 @@ export interface PlayerState {
   botDifficulty?: BotDifficulty;
   cash: number;
   position: number;
+  laps: number;
   inJail: boolean;
   jailTurns: number;
   jailFreeCards: number;
@@ -107,7 +108,21 @@ export interface PendingDebt {
 export interface PendingTileAction {
   playerId: string;
   tileIndex: number;
-  kind: 'BUY_OR_AUCTION' | 'UPGRADE_PROPERTY';
+  kind: 'BUY_OR_AUCTION' | 'UPGRADE_PROPERTY' | 'TAKEOVER_PROPERTY';
+}
+
+export interface MoveAnimationStep {
+  tile: number;
+  kind: 'hop' | 'warp';
+  pauseBefore?: number;
+  passedGo?: boolean;
+}
+
+export interface MoveTrace {
+  id: number;
+  playerId: string;
+  fromTile: number;
+  steps: MoveAnimationStep[];
 }
 
 export interface DrawnCardSnapshot {
@@ -177,6 +192,7 @@ export interface GameState {
   rolledDoublesThisTurn: boolean;
   lastDice: [number, number] | null;
   lastMoveFrom: number | null;
+  lastMoveTrace?: MoveTrace | null;
   lastCard: DrawnCardSnapshot | null;
   lastPayment?: PaymentNotice | null;
   pendingTileAction: PendingTileAction | null;
@@ -198,12 +214,14 @@ export type PlayerIntent =
   | { type: 'ROLL_DICE' }
   | { type: 'PAY_JAIL_FINE' }
   | { type: 'USE_JAIL_CARD' }
-  | { type: 'BUY_PROPERTY' }
+  | { type: 'BUY_PROPERTY'; houses?: number }
   | { type: 'DECLINE_PROPERTY' }
   | { type: 'SKIP_UPGRADE' }
+  | { type: 'TAKEOVER_PROPERTY' }
+  | { type: 'SKIP_TAKEOVER' }
   | { type: 'PLACE_BID'; amount: number }
   | { type: 'PASS_AUCTION' }
-  | { type: 'BUILD_HOUSE'; tileIndex: number }
+  | { type: 'BUILD_HOUSE'; tileIndex: number; targetHouses?: number }
   | { type: 'SELL_HOUSE'; tileIndex: number }
   | { type: 'MORTGAGE_PROPERTY'; tileIndex: number }
   | { type: 'UNMORTGAGE_PROPERTY'; tileIndex: number }

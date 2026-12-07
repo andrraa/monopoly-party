@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import { useGameStore } from './store/gameStore';
-import { AuctionModal } from './ui/AuctionModal';
 import { DiceRollControl } from './ui/DiceRollControl';
 import { GameOverModal } from './ui/GameOverModal';
 import { HudOverlay } from './ui/HudOverlay';
@@ -28,6 +27,7 @@ export function App() {
     setInspectedTile,
     setDiceAnimating,
     setPawnAnimating,
+    handlePawnPassedGo,
     tryRestoreOnlineSession,
   } = useGameStore();
 
@@ -64,6 +64,7 @@ export function App() {
               onSelectTile={setInspectedTile}
               onDiceComplete={() => setDiceAnimating(false)}
               onPawnAnimatingChange={setPawnAnimating}
+              onPawnPassedGo={handlePawnPassedGo}
             />
           </Suspense>
           <div className="pointer-events-none fixed inset-0 z-[25] overflow-hidden">
@@ -77,7 +78,6 @@ export function App() {
           </div>
           <HudOverlay />
           <TileActionModal />
-          <AuctionModal />
           <PropertyDrawer />
           <TradeModal />
           <GameOverModal />

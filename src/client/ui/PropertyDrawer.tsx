@@ -78,7 +78,7 @@ export function PropertyDrawer() {
               </div>
             ) : (
               <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
-                Beli tanah saat kunjungan pertama, lalu bangun Rumah 1–4 / Hotel saat mendarat lagi di propertimu.
+                Putaran 1: maks 2 Rumah • Lewat MULAI: 3 Rumah • Kunjungi lagi di 3 Rumah → Landmark (kebal ambil alih).
               </p>
             )}
           </div>
@@ -123,10 +123,14 @@ export function PropertyDrawer() {
               const buildBlockHint =
                 tile.type !== 'property'
                   ? null
+                  : prop.houses >= 5
+                  ? 'Landmark (kebal ambil alih).'
                   : !isTurnOwner
                   ? 'Hanya bisa bangun saat giliranmu.'
                   : !isVisitingThisTile
-                  ? 'Mendarat lagi di petak ini untuk bangun rumah.'
+                  ? prop.houses === 3
+                    ? 'Mendarat lagi di kota ini untuk bangun Landmark.'
+                    : 'Mendarat lagi di kota ini untuk upgrade rumah.'
                   : !buildCheck.ok
                   ? buildCheck.reason ?? null
                   : null;
@@ -150,8 +154,8 @@ export function PropertyDrawer() {
                         </span>
                       )}
                       {prop.houses > 0 && (
-                        <span className="text-[11px] font-extrabold">
-                          {prop.houses === 5 ? '🏨' : `🏠×${prop.houses}`}
+                        <span className="text-[10px] font-extrabold px-1 rounded bg-black/25">
+                          {prop.houses === 5 ? 'LANDMARK' : `${prop.houses}R`}
                         </span>
                       )}
                       {prop.mortgaged && (

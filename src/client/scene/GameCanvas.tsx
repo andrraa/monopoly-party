@@ -173,6 +173,7 @@ interface GameCanvasProps {
   onSelectTile: (tileIndex: number) => void;
   onDiceComplete?: () => void;
   onPawnAnimatingChange?: (animating: boolean) => void;
+  onPawnPassedGo?: (playerId: string) => void;
 }
 
 export function GameCanvas({
@@ -187,6 +188,7 @@ export function GameCanvas({
   onSelectTile,
   onDiceComplete,
   onPawnAnimatingChange,
+  onPawnPassedGo,
 }: GameCanvasProps) {
   const activePawnPosRef = useRef(new THREE.Vector3(5.55, 0.2, 5.55));
 
@@ -227,6 +229,7 @@ export function GameCanvas({
           diceAnimating={diceAnimating}
           activePawnPosRef={activePawnPosRef}
           onPawnAnimatingChange={onPawnAnimatingChange}
+          onPawnPassedGo={onPawnPassedGo}
         />
         <Dice3D
           lastDice={gameState.lastDice}

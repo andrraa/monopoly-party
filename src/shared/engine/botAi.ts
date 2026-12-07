@@ -10,8 +10,11 @@ import {
   canBuildHouse,
   canMortgageProperty,
   canSellHouse,
+  canTakeoverProperty,
   canUnmortgageProperty,
+  getAllowedUpgradeTargets,
   getCurrentPlayer,
+  getMaxRegularHousesForPlayer,
   getPlayerById,
   getPlayerProperties,
   ownsColorGroup,
@@ -215,17 +218,36 @@ export function chooseBotIntent(state: GameState, botId: string): PlayerIntent |
       const buffer = getSafetyBuffer(state, bot, difficulty);
 
       if (state.pendingTileAction.kind === 'UPGRADE_PROPERTY') {
-        const prop = state.properties[tile.index];
-        const targetMaxHouses = difficulty === 'santai' ? 2 : difficulty === 'pintar' ? 3 : 5;
-        if (
-          tile.houseCost &&
-          prop.houses < targetMaxHouses &&
-          bot.cash - tile.houseCost >= buffer * 0.6 &&
-          canBuildHouse(state, bot.id, tile.index).ok
-        ) {
-          return { type: 'BUILD_HOUSE', tileIndex: tile.index };
+        const targets = getAllowedUpgradeTargets(state, bot.id, tile.index);
+        if (targets.length > 0 && tile.houseCost) {
+          // Always prioritize Landmark if affordable with a modest reserve
+          if (targets.includes(5) && bot.cash - tile.houseCost >= buffer * 0.35) {
+            return { type: 'BUILD_HOUSE', tileIndex: tile.index, targetHouses: 5 };
+          }
+          const maxDesired = difficulty === 'santai' ? 2 : 3;
+          const prop = state.properties[tile.index];
+          for (let i = targets.length - 1; i >= 0; i--) {
+            const target = targets[i];
+            if (target > maxDesired) continue;
+            const cost = (target - prop.houses) * tile.houseCost;
+            if (bot.cash - cost >= buffer * 0.5 && canBuildHouse(state, bot.id, tile.index, target).ok) {
+              return { type: 'BUILD_HOUSE', tileIndex: tile.index, targetHouses: target };
+            }
+          }
         }
         return { type: 'SKIP_UPGRADE' };
+      }
+
+      if (state.pendingTileAction.kind === 'TAKEOVER_PROPERTY') {
+        const check = canTakeoverProperty(state, bot.id, tile.index);
+        if (check.ok) {
+          const completes = wouldCompleteMonopoly(state, bot.id, tile.index);
+          const minReserve = completes || difficulty === 'taipan' ? buffer * 0.45 : buffer * 0.85;
+          if (bot.cash - check.cost >= minReserve) {
+            return { type: 'TAKEOVER_PROPERTY' };
+          }
+        }
+        return { type: 'SKIP_TAKEOVER' };
       }
 
       const price = tile.price ?? 0;
@@ -239,7 +261,24 @@ export function chooseBotIntent(state: GameState, botId: string): PlayerIntent |
           bot.cash - price >= buffer * 0.5 ||
           (difficulty === 'santai' && bot.cash >= price));
 
-      return shouldBuy ? { type: 'BUY_PROPERTY' } : { type: 'DECLINE_PROPERTY' };
+      if (!shouldBuy) {
+        return { type: 'DECLINE_PROPERTY' };
+      }
+
+      // LGR-style: optionally bundle 1..maxBuyHouses houses on initial purchase
+      let houses = 0;
+      if (tile.type === 'property' && tile.houseCost) {
+        const maxBuy = Math.min(getMaxRegularHousesForPlayer(bot), state.housesRemaining);
+        const cap = difficulty === 'santai' ? Math.min(1, maxBuy) : maxBuy;
+        for (let h = cap; h >= 1; h--) {
+          const totalCost = price + h * tile.houseCost;
+          if (bot.cash - totalCost >= buffer * 0.65) {
+            houses = h;
+            break;
+          }
+        }
+      }
+      return { type: 'BUY_PROPERTY', houses };
     }
 
     return { type: 'END_TURN' };

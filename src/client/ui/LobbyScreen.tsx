@@ -291,7 +291,7 @@ export function LobbyScreen() {
               Monopoly Party!
             </h1>
             <p className="text-[11px] sm:text-xs font-bold text-slate-600 mt-0.5">
-              Global Rules resmi • 2–4 Pemain
+              Aturan Let&apos;s Get Rich • 2–4 Pemain
             </p>
 
             {/* Mode Tabs */}
@@ -359,7 +359,7 @@ export function LobbyScreen() {
 
           <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 flex items-center justify-between pt-1.5 gap-1">
             <span>Modal: Rp 1.500K</span>
-            <span>Lelang Wajib</span>
+            <span>Ambil Alih &amp; Landmark</span>
           </div>
         </div>
 

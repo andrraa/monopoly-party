@@ -20,6 +20,7 @@ import type {
   GameSettings,
   GameState,
   LobbySeatConfig,
+  MoveAnimationStep,
   PlayerIntent,
   PlayerState,
   PropertyState,
@@ -31,11 +32,14 @@ import {
   canBuildHouse,
   canMortgageProperty,
   canSellHouse,
+  canTakeoverProperty,
   canUnmortgageProperty,
   countPlayerBuildings,
   findNearestTileOfType,
   getActivePlayers,
+  getAllowedUpgradeTargets,
   getCurrentPlayer,
+  getMaxRegularHousesForPlayer,
   getMortgageTransferFee,
   getMortgageValue,
   getPlayerById,
@@ -99,6 +103,7 @@ export function createInitialGameState(
     botDifficulty: seat.isBot ? seat.botDifficulty : undefined,
     cash: STARTING_CASH,
     position: 0,
+    laps: 0,
     inJail: false,
     jailTurns: 0,
     jailFreeCards: 0,
@@ -122,6 +127,7 @@ export function createInitialGameState(
     rolledDoublesThisTurn: false,
     lastDice: null,
     lastMoveFrom: null,
+    lastMoveTrace: null,
     lastCard: null,
     lastPayment: null,
     pendingTileAction: null,
@@ -190,7 +196,24 @@ function startAuctionForTile(state: GameState, tileIndex: number): void {
   addLog(state, `Lelang dimulai untuk ${tile.name}!`, 'property');
 }
 
+function beginMoveTrace(state: GameState, playerId: string, fromTile: number): void {
+  state.lastMoveTrace = {
+    id: state.nextLogId,
+    playerId,
+    fromTile,
+    steps: [],
+  };
+}
+
+function appendMoveSteps(state: GameState, playerId: string, steps: MoveAnimationStep[]): void {
+  if (!state.lastMoveTrace || state.lastMoveTrace.playerId !== playerId) {
+    beginMoveTrace(state, playerId, state.lastMoveFrom ?? 0);
+  }
+  state.lastMoveTrace!.steps.push(...steps);
+}
+
 function sendPlayerToJail(state: GameState, player: PlayerState, reason: string): void {
+  appendMoveSteps(state, player.id, [{ tile: JAIL_TILE_INDEX, kind: 'warp', pauseBefore: 0.55 }]);
   player.position = JAIL_TILE_INDEX;
   player.inJail = true;
   player.jailTurns = 0;
@@ -225,7 +248,7 @@ function getRentBuildingSummary(state: GameState, tileIndex: number, ownerId: st
   const prop = state.properties[tileIndex];
   if (tile.type === 'transport') return 'Transportasi';
   if (tile.type === 'utility') return 'Utilitas';
-  if (prop.houses === 5) return 'Hotel';
+  if (prop.houses === 5) return 'Landmark';
   if (prop.houses > 0) return `${prop.houses} Rumah`;
   if (tile.group && ownsColorGroup(state, ownerId, tile.group)) return 'Tanah Monopoli (2×)';
   return 'Tanah';
@@ -310,10 +333,37 @@ function movePlayerAndResolve(
   const rawDest = from + steps;
   const passedGo = steps > 0 && rawDest >= 40;
   const dest = ((rawDest % 40) + 40) % 40;
+
+  const traceSteps: MoveAnimationStep[] = [];
+  if (steps > 0) {
+    for (let i = 1; i <= steps; i++) {
+      const tile = (from + i) % 40;
+      traceSteps.push({
+        tile,
+        kind: 'hop',
+        passedGo: collectGo && tile === 0,
+      });
+    }
+  } else if (steps < 0) {
+    const count = Math.abs(steps);
+    for (let i = 1; i <= count; i++) {
+      const tile = (((from - i) % 40) + 40) % 40;
+      traceSteps.push({
+        tile,
+        kind: 'hop',
+        pauseBefore: i === 1 ? 0.45 : undefined,
+      });
+    }
+  }
+  if (traceSteps.length > 0) {
+    appendMoveSteps(state, player.id, traceSteps);
+  }
+
   player.position = dest;
 
   if (collectGo && passedGo) {
     player.cash += GO_SALARY;
+    player.laps = (player.laps ?? 0) + 1;
     addLog(
       state,
       `${player.name} melewati MULAI dan menerima ${formatRupiah(GO_SALARY)}!`,
@@ -335,10 +385,14 @@ function movePlayerDirectly(
   const from = player.position;
   state.lastMoveFrom = from;
   const passedGo = collectGo && tileIndex < from;
+  appendMoveSteps(state, player.id, [
+    { tile: tileIndex, kind: 'warp', pauseBefore: 0.45, passedGo },
+  ]);
   player.position = tileIndex;
 
   if (passedGo) {
     player.cash += GO_SALARY;
+    player.laps = (player.laps ?? 0) + 1;
     addLog(
       state,
       `${player.name} melewati MULAI dan menerima ${formatRupiah(GO_SALARY)}!`,
@@ -403,8 +457,12 @@ function drawAndApplyCard(
     }
     case 'MOVE_NEAREST': {
       const { tileIndex, passedGo } = findNearestTileOfType(player.position, eff.targetType);
+      appendMoveSteps(state, player.id, [
+        { tile: tileIndex, kind: 'warp', pauseBefore: 0.45, passedGo },
+      ]);
       if (passedGo) {
         player.cash += GO_SALARY;
+        player.laps = (player.laps ?? 0) + 1;
         addLog(
           state,
           `${player.name} melewati MULAI dan menerima ${formatRupiah(GO_SALARY)}!`,
@@ -543,11 +601,11 @@ function resolveLandedTile(
       if (player.cash < price) {
         addLog(
           state,
-          `${player.name} tidak cukup dana membeli ${tile.name} (${formatRupiah(price)}) — masuk lelang!`,
+          `${player.name} tidak cukup dana membeli ${tile.name} (${formatRupiah(price)}).`,
           'property',
           player.id
         );
-        startAuctionForTile(state, tile.index);
+        state.phase = 'TILE_ACTION';
       } else {
         state.pendingTileAction = {
           playerId: player.id,
@@ -562,7 +620,7 @@ function resolveLandedTile(
     if (prop.ownerId === player.id) {
       state.rentMultiplierOverride = null;
       state.utilityRollOverride = null;
-      if (canBuildHouse(state, player.id, tile.index).ok) {
+      if (getAllowedUpgradeTargets(state, player.id, tile.index).length > 0) {
         state.pendingTileAction = {
           playerId: player.id,
           tileIndex: tile.index,
@@ -584,6 +642,13 @@ function resolveLandedTile(
         buildingSummary,
       });
       if (state.phase !== 'DEBT_RESOLUTION') {
+        if (canTakeoverProperty(state, player.id, tile.index).ok) {
+          state.pendingTileAction = {
+            playerId: player.id,
+            tileIndex: tile.index,
+            kind: 'TAKEOVER_PROPERTY',
+          };
+        }
         state.phase = 'TILE_ACTION';
       }
     } else {
@@ -811,6 +876,7 @@ export function applyIntent(
           state.doublesCount = 0;
           state.rolledDoublesThisTurn = false; // Global rule: no extra turn when escaping jail via doubles
           addLog(state, `${actor.name} dapat angka kembar dan bebas dari Penjara!`, 'jail', actor.id);
+          beginMoveTrace(state, actor.id, actor.position);
           movePlayerAndResolve(state, actor, sum, rolled.dice);
           return { state };
         }
@@ -819,6 +885,7 @@ export function applyIntent(
           addLog(state, `Gagal ke-3 di Penjara — ${actor.name} wajib bayar denda ${formatRupiah(JAIL_FINE)}.`, 'jail', actor.id);
           actor.inJail = false;
           actor.jailTurns = 0;
+          beginMoveTrace(state, actor.id, actor.position);
           chargeOrDebt(state, actor, 'BANK', JAIL_FINE, 'Denda Penjara ke-3', rolled.dice);
           return { state };
         }
@@ -830,6 +897,7 @@ export function applyIntent(
       if (isDoubles) {
         state.doublesCount += 1;
         if (state.doublesCount >= 3) {
+          beginMoveTrace(state, actor.id, actor.position);
           sendPlayerToJail(state, actor, '3× angka kembar berturut-turut');
           state.phase = 'TILE_ACTION';
           return { state };
@@ -840,6 +908,7 @@ export function applyIntent(
         state.rolledDoublesThisTurn = false;
       }
 
+      beginMoveTrace(state, actor.id, actor.position);
       movePlayerAndResolve(state, actor, sum, rolled.dice);
       return { state };
     }
@@ -884,13 +953,42 @@ export function applyIntent(
       }
       const tile = getTile(state.pendingTileAction.tileIndex);
       const price = tile.price ?? 0;
-      if (actor.cash < price) {
+      const requestedHouses = tile.type === 'property' ? Math.max(0, Math.floor(intent.houses ?? 0)) : 0;
+      const maxBuyHouses = getMaxRegularHousesForPlayer(actor);
+
+      if (requestedHouses > maxBuyHouses) {
+        return {
+          state: rawState,
+          error:
+            maxBuyHouses === 2
+              ? 'Putaran pertama maksimal beli 2 Rumah.'
+              : 'Maksimal 3 Rumah saat membeli kota.',
+        };
+      }
+      if (requestedHouses > state.housesRemaining) {
+        return { state: rawState, error: 'Stok Rumah di Bank tidak mencukupi.' };
+      }
+
+      const houseTotal = requestedHouses * (tile.houseCost ?? 0);
+      const totalCost = price + houseTotal;
+      if (actor.cash < totalCost) {
         return { state: rawState, error: 'Uang tunai tidak cukup.' };
       }
-      actor.cash -= price;
+
+      actor.cash -= totalCost;
       state.properties[tile.index].ownerId = actor.id;
+      state.properties[tile.index].houses = requestedHouses;
+      state.housesRemaining -= requestedHouses;
       state.pendingTileAction = null;
-      addLog(state, `${actor.name} membeli ${tile.name} seharga ${formatRupiah(price)}.`, 'property', actor.id);
+
+      const label =
+        requestedHouses > 0 ? `${tile.name} + ${requestedHouses} Rumah` : tile.name;
+      addLog(
+        state,
+        `${actor.name} membeli ${label} seharga ${formatRupiah(totalCost)}.`,
+        'property',
+        actor.id
+      );
       return { state };
     }
 
@@ -901,12 +999,11 @@ export function applyIntent(
         state.pendingTileAction.kind !== 'BUY_OR_AUCTION' ||
         state.pendingTileAction.playerId !== actor.id
       ) {
-        return { state: rawState, error: 'Tidak ada penawaran properti yang bisa dilepas.' };
+        return { state: rawState, error: 'Tidak ada penawaran properti yang bisa dilewati.' };
       }
       const tileIndex = state.pendingTileAction.tileIndex;
       state.pendingTileAction = null;
-      addLog(state, `${actor.name} melewatkan pembelian ${getTile(tileIndex).name}.`, 'property', actor.id);
-      startAuctionForTile(state, tileIndex);
+      addLog(state, `${actor.name} melewatkan pembelian ${getTile(tileIndex).name}.`, 'info', actor.id);
       return { state };
     }
 
@@ -918,6 +1015,61 @@ export function applyIntent(
         state.pendingTileAction.playerId !== actor.id
       ) {
         return { state: rawState, error: 'Tidak ada pilihan bangun rumah yang aktif.' };
+      }
+      state.pendingTileAction = null;
+      return { state };
+    }
+
+    case 'TAKEOVER_PROPERTY': {
+      if (
+        state.phase !== 'TILE_ACTION' ||
+        !state.pendingTileAction ||
+        state.pendingTileAction.kind !== 'TAKEOVER_PROPERTY' ||
+        state.pendingTileAction.playerId !== actor.id
+      ) {
+        return { state: rawState, error: 'Tidak ada properti untuk diambil alih.' };
+      }
+      const tileIndex = state.pendingTileAction.tileIndex;
+      const check = canTakeoverProperty(state, actor.id, tileIndex);
+      if (!check.ok) {
+        return { state: rawState, error: check.reason ?? 'Tidak bisa mengambil alih properti ini.' };
+      }
+      const prop = state.properties[tileIndex];
+      const prevOwner = prop.ownerId ? getPlayerById(state, prop.ownerId) : undefined;
+      const tile = getTile(tileIndex);
+
+      actor.cash -= check.cost;
+      if (prevOwner && !prevOwner.bankrupt) {
+        prevOwner.cash += check.cost;
+        recordPlayerPayment(
+          state,
+          actor.id,
+          prevOwner.id,
+          check.cost,
+          `Ambil Alih ${tile.name}`,
+          tileIndex,
+          prop.houses > 0 ? `${prop.houses} Rumah` : 'Tanah'
+        );
+      }
+      prop.ownerId = actor.id;
+      state.pendingTileAction = null;
+      addLog(
+        state,
+        `${actor.name} mengambil alih ${tile.name} dari ${prevOwner?.name ?? 'lawan'} seharga ${formatRupiah(check.cost)}!`,
+        'property',
+        actor.id
+      );
+      return { state };
+    }
+
+    case 'SKIP_TAKEOVER': {
+      if (
+        state.phase !== 'TILE_ACTION' ||
+        !state.pendingTileAction ||
+        state.pendingTileAction.kind !== 'TAKEOVER_PROPERTY' ||
+        state.pendingTileAction.playerId !== actor.id
+      ) {
+        return { state: rawState, error: 'Tidak ada pilihan ambil alih yang aktif.' };
       }
       state.pendingTileAction = null;
       return { state };
@@ -978,36 +1130,35 @@ export function applyIntent(
           error: 'Bangun rumah hanya bisa dilakukan saat mendarat lagi di properti milikmu.',
         };
       }
-      const check = canBuildHouse(state, actor.id, intent.tileIndex);
-      if (!check.ok) {
-        return { state: rawState, error: check.reason };
+      const check = canBuildHouse(state, actor.id, intent.tileIndex, intent.targetHouses);
+      if (!check.ok || !check.target || !check.cost) {
+        return { state: rawState, error: check.reason ?? 'Tidak bisa membangun di properti ini.' };
       }
       const tile = getTile(intent.tileIndex);
       const prop = state.properties[intent.tileIndex];
-      const cost = tile.houseCost!;
-      actor.cash -= cost;
-      if (prop.houses === 4) {
-        state.housesRemaining += 4;
+      actor.cash -= check.cost;
+      if (check.target === 5) {
+        state.housesRemaining += prop.houses;
         state.hotelsRemaining -= 1;
         prop.houses = 5;
-        addLog(state, `${actor.name} membangun HOTEL di ${tile.name}!`, 'property', actor.id);
-      } else {
-        state.housesRemaining -= 1;
-        prop.houses += 1;
         addLog(
           state,
-          `${actor.name} membangun Rumah ke-${prop.houses} di ${tile.name}.`,
+          `${actor.name} membangun LANDMARK di ${tile.name}! (Kebal ambil alih)`,
+          'property',
+          actor.id
+        );
+      } else {
+        const added = check.target - prop.houses;
+        state.housesRemaining -= added;
+        prop.houses = check.target;
+        addLog(
+          state,
+          `${actor.name} meng-upgrade ${tile.name} menjadi ${prop.houses} Rumah.`,
           'property',
           actor.id
         );
       }
-      if (
-        state.pendingTileAction?.kind === 'UPGRADE_PROPERTY' &&
-        state.pendingTileAction.tileIndex === intent.tileIndex &&
-        !canBuildHouse(state, actor.id, intent.tileIndex).ok
-      ) {
-        state.pendingTileAction = null;
-      }
+      state.pendingTileAction = null;
       return { state };
     }
 
@@ -1029,21 +1180,21 @@ export function applyIntent(
       if (check.sellsAllOnTile) {
         state.hotelsRemaining += 1;
         prop.houses = 0;
-        const refundTotal = Math.floor((5 * houseCost) / 2);
+        const refundTotal = Math.floor((4 * houseCost) / 2);
         actor.cash += refundTotal;
         addLog(
           state,
-          `${actor.name} melikuidasi Hotel di ${tile.name} senilai ${formatRupiah(refundTotal)}.`,
+          `${actor.name} melikuidasi Landmark di ${tile.name} senilai ${formatRupiah(refundTotal)}.`,
           'money',
           actor.id
         );
       } else if (prop.houses === 5) {
-        prop.houses = 4;
+        prop.houses = 3;
         state.hotelsRemaining += 1;
-        state.housesRemaining -= 4;
+        state.housesRemaining -= 3;
         const refund = Math.floor(houseCost / 2);
         actor.cash += refund;
-        addLog(state, `${actor.name} menjual Hotel di ${tile.name} (+${formatRupiah(refund)}).`, 'money', actor.id);
+        addLog(state, `${actor.name} menjual Landmark di ${tile.name} (+${formatRupiah(refund)}).`, 'money', actor.id);
       } else {
         prop.houses -= 1;
         state.housesRemaining += 1;
@@ -1233,6 +1384,7 @@ export function applyIntent(
       }
       addLog(state, `${actor.name} berhasil melunasi utang ${formatRupiah(debt.amount)}.`, 'money', actor.id);
       if (debt.afterPayMoveDice) {
+        beginMoveTrace(state, actor.id, actor.position);
         movePlayerAndResolve(
           state,
           actor,
@@ -1262,10 +1414,11 @@ export function applyIntent(
         const houseCost = tile.houseCost ?? 0;
         if (prop.houses === 5) {
           state.hotelsRemaining += 1;
+          actor.cash += Math.floor((4 * houseCost) / 2);
         } else {
           state.housesRemaining += prop.houses;
+          actor.cash += Math.floor((prop.houses * houseCost) / 2);
         }
-        actor.cash += Math.floor((prop.houses * houseCost) / 2);
         prop.houses = 0;
       }
 
@@ -1295,27 +1448,18 @@ export function applyIntent(
           );
         }
       } else {
-        // Bankrupt to Bank: return properties to Bank & queue for auction
-        const auctionProps: number[] = [];
-        for (const [idxStr, prop] of Object.entries(state.properties)) {
+        // Bankrupt to Bank: return properties directly to Bank (no auction)
+        for (const prop of Object.values(state.properties)) {
           if (prop.ownerId === actor.id) {
             prop.ownerId = null;
             prop.mortgaged = false;
             prop.houses = 0;
-            auctionProps.push(Number(idxStr));
           }
         }
         for (let i = 0; i < actor.jailFreeCards; i++) {
           returnJailFreeCardToDeck(state);
         }
         addLog(state, `${actor.name} BANGKRUT ke Bank!`, 'alert', actor.id);
-        if (getActivePlayers(state).length > 1 && auctionProps.length > 0) {
-          state.pendingAuctionQueue.push(...auctionProps.slice(1));
-          actor.cash = 0;
-          actor.jailFreeCards = 0;
-          startAuctionForTile(state, auctionProps[0]);
-          return { state };
-        }
       }
 
       actor.cash = 0;
@@ -1339,7 +1483,7 @@ export function applyIntent(
         return { state: rawState, error: 'Belum bisa mengakhiri giliran.' };
       }
       if (state.pendingTileAction) {
-        return { state: rawState, error: 'Pilih Beli atau Lelang properti terlebih dahulu.' };
+        return { state: rawState, error: 'Selesaikan pilihan properti terlebih dahulu.' };
       }
       finalizeTurnAdvance(state);
       return { state };

@@ -94,12 +94,14 @@ function HistoryIcon() {
 
 function PlayerRosterChip({
   player,
+  displayedCash,
   gameState,
   isActive,
   isLocal,
   onInspect,
 }: {
   player: PlayerState;
+  displayedCash: number;
   gameState: GameState;
   isActive: boolean;
   isLocal: boolean;
@@ -164,7 +166,7 @@ function PlayerRosterChip({
 
         <div className="flex items-center gap-1.5 mt-0.5">
           <span className="text-[11px] font-extrabold text-emerald-700 tabular-nums">
-            {formatRupiah(player.cash)}
+            {formatRupiah(displayedCash)}
           </span>
           {dotColors.length > 0 && (
             <div className="hidden xs:flex sm:flex items-center gap-0.5">
@@ -210,6 +212,8 @@ export function HudOverlay() {
     inspectedTile,
     diceAnimating,
     pawnAnimating,
+    displayCash,
+    goBonusNotice,
     errorBanner,
     clearError,
     setCameraPreset,
@@ -263,36 +267,63 @@ export function HudOverlay() {
     return () => clearTimeout(timer);
   }, [gameState.lastPayment, diceAnimating, pawnAnimating]);
 
-  // Show latest event briefly as a live tabletop ticker
+  // Show latest event briefly as a live tabletop ticker ONLY after dice/pawn animations finish
   const latestLog = gameState.logs[gameState.logs.length - 1];
+  const lastShownLogIdRef = useRef<number>(latestLog?.id ?? 0);
   useEffect(() => {
-    if (!latestLog) return;
+    if (!latestLog || diceAnimating || pawnAnimating) return;
+    if (latestLog.id <= lastShownLogIdRef.current) return;
+    lastShownLogIdRef.current = latestLog.id;
     setVisibleLogId(latestLog.id);
     const timer = window.setTimeout(() => {
       setVisibleLogId((prev) => (prev === latestLog.id ? null : prev));
     }, 4200);
     return () => clearTimeout(timer);
-  }, [latestLog?.id]);
+  }, [latestLog?.id, diceAnimating, pawnAnimating]);
 
-  // Brief non-blocking turn notification when a human player's turn starts
+  // Brief non-blocking turn notification ONLY when it is truly PRE_ROLL & your turn (clears immediately on roll/turn change!)
   const lastTurnBannerKeyRef = useRef<string>('');
   useEffect(() => {
-    if (gameState.phase !== 'PRE_ROLL' || !currentPlayer || currentPlayer.isBot) return;
-    const isMineOnline = mode === 'online' && Boolean(localPlayerId) && currentPlayer.id === localPlayerId;
-    const key = `${gameState.turnCount}:${currentPlayer.id}`;
-    if (lastTurnBannerKeyRef.current === key) return;
-    lastTurnBannerKeyRef.current = key;
+    const isMineOnline =
+      mode === 'online' && Boolean(localPlayerId) && currentPlayer?.id === localPlayerId;
+    const isTurnStartReady =
+      !diceAnimating &&
+      !pawnAnimating &&
+      gameState.phase === 'PRE_ROLL' &&
+      Boolean(currentPlayer) &&
+      !currentPlayer.isBot &&
+      (isMineOnline || mode === 'pass_and_play');
 
-    if (isMineOnline) {
-      setTurnFlashText('Giliranmu! Tahan tombol dadu');
-    } else if (mode === 'pass_and_play') {
-      setTurnFlashText(`Giliran ${currentPlayer.name}`);
-    } else {
+    if (!isTurnStartReady || !currentPlayer) {
+      setTurnFlashText(null);
       return;
     }
+
+    const key = `${gameState.turnCount}:${currentPlayer.id}`;
+    if (lastTurnBannerKeyRef.current === key) {
+      return;
+    }
+    lastTurnBannerKeyRef.current = key;
+
+    setTurnFlashText(
+      isMineOnline ? 'Giliranmu! Tahan tombol dadu' : `Giliran ${currentPlayer.name}`
+    );
     const timer = window.setTimeout(() => setTurnFlashText(null), 1800);
-    return () => clearTimeout(timer);
-  }, [gameState.phase, gameState.turnCount, currentPlayer?.id, currentPlayer?.isBot, currentPlayer?.name, mode, localPlayerId]);
+    return () => {
+      clearTimeout(timer);
+      setTurnFlashText(null);
+    };
+  }, [
+    gameState.phase,
+    gameState.turnCount,
+    currentPlayer?.id,
+    currentPlayer?.isBot,
+    currentPlayer?.name,
+    mode,
+    localPlayerId,
+    diceAnimating,
+    pawnAnimating,
+  ]);
 
   // Auto-End Turn Progress Bar
   const shouldAutoEnd =
@@ -373,13 +404,16 @@ export function HudOverlay() {
 
   const statusLabel = (() => {
     if (gameState.phase === 'GAME_OVER') return 'Permainan selesai';
-    if (gameState.phase === 'AUCTION') return 'Lelang berlangsung';
     if (gameState.phase === 'DEBT_RESOLUTION') return 'Pelunasan tagihan';
     if (!currentPlayer) return '';
+    if (diceAnimating || pawnAnimating) return `${currentPlayer.name} melangkah...`;
     if (currentPlayer.isBot) return `${currentPlayer.name} berpikir...`;
     if (mode === 'online' && currentPlayer.id !== localPlayerId) {
       if (gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY') {
         return `${currentPlayer.name} membangun properti...`;
+      }
+      if (gameState.pendingTileAction?.kind === 'TAKEOVER_PROPERTY') {
+        return `${currentPlayer.name} memilih ambil alih...`;
       }
       return gameState.pendingTileAction
         ? `${currentPlayer.name} memilih properti...`
@@ -388,8 +422,9 @@ export function HudOverlay() {
     if (gameState.phase === 'PRE_ROLL') {
       return mode === 'pass_and_play' ? `Giliran ${currentPlayer.name}` : 'Giliranmu • Lempar dadu';
     }
-    if (gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY') return 'Bangun rumah atau lewati';
-    if (gameState.pendingTileAction) return 'Pilih beli atau lelang';
+    if (gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY') return 'Upgrade atau bangun Landmark';
+    if (gameState.pendingTileAction?.kind === 'TAKEOVER_PROPERTY') return 'Ambil alih kota atau lewati';
+    if (gameState.pendingTileAction) return 'Beli kota atau lewati';
     return 'Giliranmu';
   })();
 
@@ -427,6 +462,7 @@ export function HudOverlay() {
               <PlayerRosterChip
                 key={p.id}
                 player={p}
+                displayedCash={displayCash[p.id] ?? p.cash}
                 gameState={gameState}
                 isActive={p.id === currentPlayer?.id}
                 isLocal={mode === 'online' && p.id === localPlayerId}
@@ -503,6 +539,12 @@ export function HudOverlay() {
             >
               {errorBanner} (tutup)
             </button>
+          )}
+
+          {goBonusNotice && (
+            <div className="px-4 py-1.5 rounded-full bg-emerald-500 text-white font-display font-bold text-xs sm:text-sm shadow-lg border-2 border-amber-200">
+              +Rp 200K • {goBonusNotice.playerName} melewati MULAI!
+            </div>
           )}
 
           {/* Dedicated Player-to-Player Payment Notification Card */}

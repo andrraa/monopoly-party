@@ -56,55 +56,48 @@ describe('Monopoly Party! Global Rules Engine', () => {
     }
   });
 
-  it('buys land only on first purchase and does not allow immediate building before revisit', () => {
+  it('allows buying land or up to 2 houses on lap 0, and up to 3 houses after passing START', () => {
     let state = startGame(2);
     state.phase = 'TILE_ACTION';
-    state.players[0].position = 1; // Palembang Rp 60K
+    state.players[0].position = 1; // Palembang Rp 60K, houseCost 50K
     state.pendingTileAction = { playerId: 'p1', tileIndex: 1, kind: 'BUY_OR_AUCTION' };
 
-    const bought = applyIntent(state, 'p1', { type: 'BUY_PROPERTY' });
+    // On lap 0, buying 3 houses must fail
+    const tooMany = applyIntent(state, 'p1', { type: 'BUY_PROPERTY', houses: 3 });
+    expect(tooMany.error).toBeDefined();
+
+    // On lap 0, buying land + 2 houses succeeds (60 + 2*50 = 160)
+    const bought = applyIntent(state, 'p1', { type: 'BUY_PROPERTY', houses: 2 });
     expect(bought.error).toBeUndefined();
-    expect(bought.state.players[0].cash).toBe(STARTING_CASH - 60);
+    expect(bought.state.players[0].cash).toBe(STARTING_CASH - 160);
     expect(bought.state.properties[1].ownerId).toBe('p1');
+    expect(bought.state.properties[1].houses).toBe(2);
+    expect(bought.state.housesRemaining).toBe(30);
     expect(bought.state.pendingTileAction).toBeNull();
 
-    // Building right after first purchase without revisiting must fail
-    const immediateBuild = applyIntent(bought.state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 });
-    expect(immediateBuild.error).toBeDefined();
+    // After passing START (laps >= 1), buying up to 3 houses on a new tile succeeds
+    let lap2State = startGame(2);
+    lap2State.players[0].laps = 1;
+    lap2State.phase = 'TILE_ACTION';
+    lap2State.players[0].position = 3; // Lampung Rp 60K, houseCost 50K
+    lap2State.pendingTileAction = { playerId: 'p1', tileIndex: 3, kind: 'BUY_OR_AUCTION' };
+    const bought3 = applyIntent(lap2State, 'p1', { type: 'BUY_PROPERTY', houses: 3 });
+    expect(bought3.error).toBeUndefined();
+    expect(bought3.state.properties[3].houses).toBe(3);
+    expect(bought3.state.players[0].cash).toBe(STARTING_CASH - 210);
   });
 
-  it('triggers mandatory auction when declining a property and awards highest bidder', () => {
+  it('skips property cleanly without auction when declining a purchase', () => {
     let state = startGame(3);
     state.phase = 'TILE_ACTION';
     state.players[0].position = 3; // Lampung
     state.pendingTileAction = { playerId: 'p1', tileIndex: 3, kind: 'BUY_OR_AUCTION' };
 
     state = applyIntent(state, 'p1', { type: 'DECLINE_PROPERTY' }).state;
-    expect(state.phase).toBe('AUCTION');
-    expect(state.auction?.activeBidderId).toBe('p2');
-
-    state = applyIntent(state, 'p2', { type: 'PLACE_BID', amount: 30 }).state;
-    expect(state.auction?.currentBid).toBe(30);
-    expect(state.auction?.activeBidderId).toBe('p3');
-
-    state = applyIntent(state, 'p3', { type: 'PASS_AUCTION' }).state;
-    state = applyIntent(state, 'p1', { type: 'PASS_AUCTION' }).state;
-
     expect(state.phase).toBe('TILE_ACTION');
     expect(state.auction).toBeNull();
-    expect(state.properties[3].ownerId).toBe('p2');
-    expect(state.players[1].cash).toBe(STARTING_CASH - 30);
-  });
-
-  it('keeps property unowned if all players pass auction with 0 bids', () => {
-    let state = startGame(2);
-    state.phase = 'TILE_ACTION';
-    state.pendingTileAction = { playerId: 'p1', tileIndex: 1, kind: 'BUY_OR_AUCTION' };
-    state = applyIntent(state, 'p1', { type: 'DECLINE_PROPERTY' }).state;
-    state = applyIntent(state, 'p2', { type: 'PASS_AUCTION' }).state;
-    state = applyIntent(state, 'p1', { type: 'PASS_AUCTION' }).state;
-    expect(state.phase).toBe('TILE_ACTION');
-    expect(state.properties[1].ownerId).toBeNull();
+    expect(state.pendingTileAction).toBeNull();
+    expect(state.properties[3].ownerId).toBeNull();
   });
 
   it('computes 2x monopoly rent, transport scaling, and utility multiplier', () => {
@@ -132,30 +125,112 @@ describe('Monopoly Party! Global Rules Engine', () => {
     expect(calculateRent(state, 12, 8)).toBe(80); // 10 * 8
   });
 
-  it('allows direct building on revisit without full color monopoly up to hotel and enforces bank stock (32/12)', () => {
+  it('upgrades to 3rd house after lap 1 and builds Landmark (5) on revisit at 3 houses', () => {
     let state = startGame(2);
     state.players[0].cash = 5000;
-    // Own only ONE tile in the brown group (tile 1, not tile 3) and revisit it
+    state.players[0].laps = 1;
     state.properties[1].ownerId = 'p1';
+    state.properties[1].houses = 2;
+    state.housesRemaining = 30;
     state.phase = 'TILE_ACTION';
     state.players[0].position = 1;
     state.pendingTileAction = { playerId: 'p1', tileIndex: 1, kind: 'UPGRADE_PROPERTY' };
 
-    // Build 4 houses directly on tile 1 during revisit
-    for (let i = 1; i <= 4; i++) {
-      const built = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 });
-      expect(built.error).toBeUndefined();
-      state = built.state;
-      expect(state.properties[1].houses).toBe(i);
-    }
-    expect(state.housesRemaining).toBe(28);
+    // Cannot jump straight from 2 houses to Landmark
+    const skipToLandmark = applyIntent(state, 'p1', {
+      type: 'BUILD_HOUSE',
+      tileIndex: 1,
+      targetHouses: 5,
+    });
+    expect(skipToLandmark.error).toBeDefined();
 
-    // Upgrade tile 1 to Hotel -> returns 4 houses, takes 1 hotel, and closes upgrade prompt
-    state = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 }).state;
-    expect(state.properties[1].houses).toBe(5);
-    expect(state.housesRemaining).toBe(32);
-    expect(state.hotelsRemaining).toBe(11);
+    // Upgrade 2 -> 3 houses
+    const toThree = applyIntent(state, 'p1', {
+      type: 'BUILD_HOUSE',
+      tileIndex: 1,
+      targetHouses: 3,
+    });
+    expect(toThree.error).toBeUndefined();
+    state = toThree.state;
+    expect(state.properties[1].houses).toBe(3);
+    expect(state.housesRemaining).toBe(29);
     expect(state.pendingTileAction).toBeNull();
+
+    // Revisit again at 3 houses -> build Landmark (5), returns 3 houses and takes 1 hotel
+    state.pendingTileAction = { playerId: 'p1', tileIndex: 1, kind: 'UPGRADE_PROPERTY' };
+    const landmarkRes = applyIntent(state, 'p1', {
+      type: 'BUILD_HOUSE',
+      tileIndex: 1,
+      targetHouses: 5,
+    });
+    expect(landmarkRes.error).toBeUndefined();
+    expect(landmarkRes.state.properties[1].houses).toBe(5);
+    expect(landmarkRes.state.housesRemaining).toBe(32);
+    expect(landmarkRes.state.hotelsRemaining).toBe(11);
+    expect(landmarkRes.state.pendingTileAction).toBeNull();
+  });
+
+  it('allows takeover on opponent non-landmark city after rent, but blocks takeover on Landmark', () => {
+    // 1. Non-landmark city owned by p2 with 1 house (Palembang: 60 + 50 = 110 -> takeover cost 220)
+    const state = startGame(2);
+    state.properties[1].ownerId = 'p2';
+    state.properties[1].houses = 1;
+    state.players[0].cash = 1000;
+    state.phase = 'TILE_ACTION';
+    state.players[0].position = 1;
+    state.pendingTileAction = { playerId: 'p1', tileIndex: 1, kind: 'TAKEOVER_PROPERTY' };
+
+    const p2Before = state.players[1].cash;
+    const taken = applyIntent(state, 'p1', { type: 'TAKEOVER_PROPERTY' });
+    expect(taken.error).toBeUndefined();
+    expect(taken.state.properties[1].ownerId).toBe('p1');
+    expect(taken.state.properties[1].houses).toBe(1);
+    expect(taken.state.players[0].cash).toBe(1000 - 220);
+    expect(taken.state.players[1].cash).toBe(p2Before + 220);
+    expect(taken.state.lastPayment?.reason).toContain('Ambil Alih');
+
+    // 2. Landmark (houses === 5) owned by p2 -> landing pays rent but NEVER opens TAKEOVER_PROPERTY
+    const landmarkState = startGame(2);
+    landmarkState.properties[3].ownerId = 'p2';
+    landmarkState.properties[3].houses = 5;
+    landmarkState.players[0].cash = 5000;
+    let landed = landmarkState;
+    for (let pos = 0; pos < 40; pos++) {
+      const candidate = structuredClone(landmarkState);
+      candidate.players[0].position = pos;
+      const res = applyIntent(candidate, 'p1', { type: 'ROLL_DICE' });
+      if (res.state.players[0].position === 3 && !res.state.players[0].inJail) {
+        landed = res.state;
+        break;
+      }
+    }
+    expect(landed.players[0].position).toBe(3);
+    expect(landed.pendingTileAction).toBeNull();
+  });
+
+  it('records sequential hop-then-warp moveTrace when landing on Masuk Penjara (30)', () => {
+    const state = startGame(2);
+    let jailed = state;
+    for (let pos = 18; pos < 30; pos++) {
+      const candidate = structuredClone(state);
+      candidate.players[0].position = pos;
+      const res = applyIntent(candidate, 'p1', { type: 'ROLL_DICE' });
+      if (res.state.players[0].inJail && res.state.players[0].position === JAIL_TILE_INDEX) {
+        jailed = res.state;
+        break;
+      }
+    }
+    expect(jailed.players[0].inJail).toBe(true);
+    const trace = jailed.lastMoveTrace;
+    expect(trace).toBeTruthy();
+    expect(trace!.steps.length).toBeGreaterThanOrEqual(2);
+    const secondLast = trace!.steps[trace!.steps.length - 2];
+    const last = trace!.steps[trace!.steps.length - 1];
+    expect(secondLast.tile).toBe(30);
+    expect(secondLast.kind).toBe('hop');
+    expect(last.tile).toBe(JAIL_TILE_INDEX);
+    expect(last.kind).toBe('warp');
+    expect(last.pauseBefore).toBeGreaterThan(0);
   });
 
   it('opens UPGRADE_PROPERTY prompt automatically when revisiting own property and supports SKIP_UPGRADE', () => {
