@@ -4,7 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { PawnId } from '@shared/types/game';
 import { PAWN_ASSETS } from '../assets/manifest';
-import { detectWebGLSupport } from '../ui/PasarMalamArt';
+import { detectWebGLTier } from '../ui/PasarMalamArt';
 import { LobbyStageFallback2D, WebGLErrorBoundary } from '../ui/PasarMalamFallback2D';
 import {
   addLimb,
@@ -14,6 +14,7 @@ import {
   buildPasarMalamStall,
   buildPasarMalamTree,
   idleAnimateCharacter,
+  optimizeStaticGroup,
   pmMat,
 } from './characterModels';
 
@@ -106,7 +107,7 @@ function PasarMalamStageBackdrop() {
     root.add(buildLightStrand(poleTops[3], poleTops[1], 0.55, 9));
     root.add(buildLightStrand(poleTops[0], poleTops[1], 0.8, 15));
 
-    return root;
+    return optimizeStaticGroup(root);
   }, []);
 
   return <primitive object={backdrop} />;
@@ -199,15 +200,14 @@ function StageCharacterSlot({
     >
       {/* Colored base disc */}
       <mesh position={[0, 0.065, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.58, 0.64, 0.13, 28]} />
-        <meshStandardMaterial color={discColor} roughness={0.55} flatShading />
+        <cylinderGeometry args={[0.58, 0.64, 0.13, 20]} />
+        <meshLambertMaterial color={discColor} flatShading />
       </mesh>
       {/* Glowing active ring */}
       <mesh position={[0, 0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.6, 0.035, 8, 28]} />
-        <meshStandardMaterial
+        <torusGeometry args={[0.6, 0.035, 6, 20]} />
+        <meshLambertMaterial
           color={ringColor}
-          roughness={0.4}
           emissive={ringColor}
           emissiveIntensity={selected ? 1.15 : 0}
         />
@@ -225,7 +225,9 @@ export function LobbyStage3D({
   takenColors,
   onSelectPawn,
 }: LobbyStage3DProps) {
-  const [webglOk] = useState(() => detectWebGLSupport());
+  const [webglTier] = useState(() => detectWebGLTier());
+  const webglOk = webglTier !== 'none';
+  const isSoftware = webglTier === 'software';
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -250,11 +252,11 @@ export function LobbyStage3D({
       {webglOk ? (
         <WebGLErrorBoundary fallback={fallback2D}>
           <Canvas
-            shadows
-            dpr={[1, 1.75]}
+            shadows={isSoftware ? false : 'basic'}
+            dpr={isSoftware ? [0.75, 0.85] : [1, 1.5]}
             camera={{ position: [0, 6.2, 11.2], fov: 38, near: 0.1, far: 80 }}
             gl={{
-              antialias: true,
+              antialias: !isSoftware,
               powerPreference: 'high-performance',
               failIfMajorPerformanceCaveat: false,
             }}
@@ -262,14 +264,14 @@ export function LobbyStage3D({
             <color attach="background" args={['#0b1e3a']} />
             <fog attach="fog" args={['#0b1e3a', 16, 34]} />
 
-            <hemisphereLight args={['#bfd4ff', '#2a1c10', 0.85]} />
+            <hemisphereLight args={['#bfd4ff', '#2a1c10', 0.9]} />
             <directionalLight
               position={[8, 14, 9]}
-              intensity={1.35}
+              intensity={1.38}
               color="#fff1d6"
-              castShadow
-              shadow-mapSize-width={1024}
-              shadow-mapSize-height={1024}
+              castShadow={!isSoftware}
+              shadow-mapSize-width={512}
+              shadow-mapSize-height={512}
               shadow-camera-near={2}
               shadow-camera-far={45}
               shadow-camera-left={-9}
@@ -278,8 +280,10 @@ export function LobbyStage3D({
               shadow-camera-bottom={-9}
               shadow-bias={-0.0006}
             />
-            <directionalLight position={[-10, 7, -9]} intensity={0.55} color="#7fb2ff" />
-            <pointLight position={[0, 4.4, 3.4]} intensity={26} distance={18} decay={1.8} color="#ffb85c" />
+            <directionalLight position={[-10, 7, -9]} intensity={0.6} color="#7fb2ff" />
+            {!isSoftware && (
+              <pointLight position={[0, 4.4, 3.4]} intensity={24} distance={18} decay={1.8} color="#ffb85c" />
+            )}
 
             <PasarMalamStageBackdrop />
 

@@ -100,10 +100,9 @@
 }
 
 .pm-chip {
-  background: rgba(6, 17, 36, 0.8);
+  background: rgba(6, 17, 36, 0.88);
   border: 1px solid var(--line);
   border-radius: 999px;
-  backdrop-filter: blur(4px);
 }
 
 .pm-cta-gold {
@@ -179,7 +178,7 @@
 }
 
 .pm-bulb {
-  filter: drop-shadow(0 0 6px currentColor);
+  opacity: 0.96;
 }
 
 .pm-transition {

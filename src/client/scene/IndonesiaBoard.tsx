@@ -1,17 +1,23 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOARD_TILES } from '@shared/data/boardIndonesia';
 import type { GameState } from '@shared/types/game';
 import { BOARD_OUTER_HALF, getTileTransform } from './boardCoords';
-import { getTileTexture } from './tileTextures';
+import { optimizeStaticGroup, pmMat } from './characterModels';
+import { getBoardTileAtlas } from './tileTextures';
 
 interface IndonesiaBoardProps {
   gameState: GameState;
   onSelectTile: (tileIndex: number) => void;
 }
 
-function OwnershipFlag({
+const FLAG_POLE_GEO = new THREE.CylinderGeometry(0.02, 0.022, 0.56, 7);
+const FLAG_FINIAL_GEO = new THREE.SphereGeometry(0.04, 8, 6);
+const FLAG_CLOTH_GEO = new THREE.BoxGeometry(0.31, 0.2, 0.024);
+
+const OwnershipFlag = memo(function OwnershipFlag({
   tileIndex,
   color,
   mortgaged,
@@ -42,99 +48,164 @@ function OwnershipFlag({
 
   return (
     <group ref={flagRef} position={pos} rotation={[0, rotY, 0]}>
-      {/* Wooden pole */}
-      <mesh position={[0, 0.28, 0]} castShadow>
-        <cylinderGeometry args={[0.02, 0.022, 0.56, 8]} />
-        <meshStandardMaterial color="#5f3c1a" roughness={0.85} flatShading />
-      </mesh>
-      {/* Gold finial */}
-      <mesh position={[0, 0.58, 0]}>
-        <sphereGeometry args={[0.04, 10, 8]} />
-        <meshStandardMaterial color="#f2b705" roughness={0.35} metalness={0.5} />
-      </mesh>
-      {/* Player-colored cloth */}
-      <mesh position={[0.16, 0.44, 0]} castShadow>
-        <boxGeometry args={[0.31, 0.2, 0.024]} />
-        <meshStandardMaterial
-          color={mortgaged ? '#64748b' : color}
-          roughness={0.55}
-          flatShading
-        />
+      <mesh position={[0, 0.28, 0]} geometry={FLAG_POLE_GEO} material={pmMat('#5f3c1a')} castShadow />
+      <mesh position={[0, 0.58, 0]} geometry={FLAG_FINIAL_GEO} material={pmMat('#f2b705')} />
+      <mesh position={[0.16, 0.44, 0]} geometry={FLAG_CLOTH_GEO} castShadow>
+        <meshLambertMaterial color={mortgaged ? '#64748b' : color} flatShading />
       </mesh>
     </group>
   );
-}
+});
 
 export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps) {
-  const textures = useMemo(() => BOARD_TILES.map((t) => getTileTexture(t)), []);
-  const outerSpan = BOARD_OUTER_HALF * 2;
+  const { staticBoard, tileFacesGeo, atlasTexture, tileTransforms } = useMemo(() => {
+    const outerSpan = BOARD_OUTER_HALF * 2;
+    const root = new THREE.Group();
+
+    const base1 = new THREE.Mesh(
+      new THREE.BoxGeometry(outerSpan + 0.9, 0.44, outerSpan + 0.9),
+      pmMat('#5f3c1a')
+    );
+    base1.position.set(0, -0.18, 0);
+    base1.receiveShadow = true;
+    base1.castShadow = true;
+    root.add(base1);
+
+    const base2 = new THREE.Mesh(
+      new THREE.BoxGeometry(outerSpan + 0.42, 0.2, outerSpan + 0.42),
+      pmMat('#8a5a2b')
+    );
+    base2.position.set(0, 0.06, 0);
+    base2.receiveShadow = true;
+    base2.castShadow = true;
+    root.add(base2);
+
+    const base3 = new THREE.Mesh(
+      new THREE.BoxGeometry(outerSpan + 0.18, 0.1, outerSpan + 0.18),
+      pmMat('#a5713d')
+    );
+    base3.position.set(0, 0.13, 0);
+    base3.receiveShadow = true;
+    root.add(base3);
+
+    const cardMat = pmMat('#e8d9b0');
+    const atlas = getBoardTileAtlas(BOARD_TILES);
+    const transforms = BOARD_TILES.map((_, idx) => getTileTransform(idx));
+    const faceGeos: THREE.BufferGeometry[] = [];
+    const rotMat = new THREE.Matrix4();
+    const posMat = new THREE.Matrix4();
+    const euler = new THREE.Euler();
+
+    for (let idx = 0; idx < transforms.length; idx++) {
+      const tf = transforms[idx];
+      const block = new THREE.Mesh(
+        new THREE.BoxGeometry(tf.width - 0.04, 0.14, tf.depth - 0.04),
+        cardMat
+      );
+      block.position.set(tf.x, 0.13, tf.z);
+      block.rotation.y = tf.rotY;
+      block.receiveShadow = true;
+      root.add(block);
+
+      // Build 1 quad per tile (2 triangles) with atlas UVs so all 40 tiles draw in 1 call
+      const rawPlane = new THREE.PlaneGeometry(tf.width - 0.05, tf.depth - 0.05);
+      const plane = rawPlane.toNonIndexed();
+      rawPlane.dispose();
+
+      const col = idx % atlas.cols;
+      const row = Math.floor(idx / atlas.cols);
+      const u0 = (col * atlas.cellW + 1) / atlas.atlasW;
+      const u1 = ((col + 1) * atlas.cellW - 1) / atlas.atlasW;
+      const v1 = 1 - (row * atlas.cellH + 1) / atlas.atlasH;
+      const v0 = 1 - ((row + 1) * atlas.cellH - 1) / atlas.atlasH;
+
+      const uv = plane.getAttribute('uv');
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+      }
+
+      euler.set(-Math.PI / 2, 0, tf.rotY, 'XYZ');
+      rotMat.makeRotationFromEuler(euler);
+      posMat.makeTranslation(tf.x, 0.202, tf.z);
+      plane.applyMatrix4(rotMat);
+      plane.applyMatrix4(posMat);
+      faceGeos.push(plane);
+    }
+
+    const mergedFaces = mergeGeometries(faceGeos, false)!;
+    for (const g of faceGeos) g.dispose();
+
+    return {
+      staticBoard: optimizeStaticGroup(root),
+      tileFacesGeo: mergedFaces,
+      atlasTexture: atlas.texture,
+      tileTransforms: transforms,
+    };
+  }, []);
+
+  const ownerById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of gameState.players) map.set(p.id, p.color);
+    return map;
+  }, [gameState.players]);
+
+  const mortgagedTiles = useMemo(() => {
+    const list: number[] = [];
+    for (let idx = 0; idx < BOARD_TILES.length; idx++) {
+      if (gameState.properties[idx]?.mortgaged) list.push(idx);
+    }
+    return list;
+  }, [gameState.properties]);
+
+  const ownedFlags = useMemo(() => {
+    const list: Array<{ idx: number; color: string; mortgaged: boolean }> = [];
+    for (let idx = 0; idx < BOARD_TILES.length; idx++) {
+      const prop = gameState.properties[idx];
+      const color = prop?.ownerId ? ownerById.get(prop.ownerId) : undefined;
+      if (color) list.push({ idx, color, mortgaged: Boolean(prop?.mortgaged) });
+    }
+    return list;
+  }, [gameState.properties, ownerById]);
 
   return (
     <group>
-      {/* Stacked warm Pasar Malam wooden board base */}
-      <mesh position={[0, -0.18, 0]} receiveShadow castShadow>
-        <boxGeometry args={[outerSpan + 0.9, 0.44, outerSpan + 0.9]} />
-        <meshStandardMaterial color="#5f3c1a" roughness={0.85} flatShading />
-      </mesh>
-      <mesh position={[0, 0.06, 0]} receiveShadow castShadow>
-        <boxGeometry args={[outerSpan + 0.42, 0.2, outerSpan + 0.42]} />
-        <meshStandardMaterial color="#8a5a2b" roughness={0.82} flatShading />
-      </mesh>
-      <mesh position={[0, 0.13, 0]} receiveShadow>
-        <boxGeometry args={[outerSpan + 0.18, 0.1, outerSpan + 0.18]} />
-        <meshStandardMaterial color="#a5713d" roughness={0.8} flatShading />
+      <primitive object={staticBoard} />
+
+      {/* All 40 printed tile faces rendered in 1 draw call via single texture atlas */}
+      <mesh
+        geometry={tileFacesGeo}
+        receiveShadow
+        onClick={(e) => {
+          if (e.delta > 6 || e.faceIndex == null) return;
+          e.stopPropagation();
+          const tileIdx = Math.floor(e.faceIndex / 2);
+          if (tileIdx >= 0 && tileIdx < BOARD_TILES.length) {
+            onSelectTile(tileIdx);
+          }
+        }}
+      >
+        <meshLambertMaterial map={atlasTexture} />
       </mesh>
 
-      {/* 40 Thick Cream Cardboard Tiles */}
-      {BOARD_TILES.map((tile, idx) => {
-        const tf = getTileTransform(idx);
-        const prop = gameState.properties[idx];
-        const owner = prop?.ownerId
-          ? gameState.players.find((p) => p.id === prop.ownerId)
-          : undefined;
-
+      {/* Subtle dimming overlay only on mortgaged tiles */}
+      {mortgagedTiles.map((idx) => {
+        const tf = tileTransforms[idx];
         return (
-          <group key={idx}>
-            <group
-              position={[tf.x, 0.13, tf.z]}
-              rotation={[0, tf.rotY, 0]}
-              onClick={(e) => {
-                if (e.delta > 6) return;
-                e.stopPropagation();
-                onSelectTile(idx);
-              }}
-            >
-              {/* Thick cardboard block */}
-              <mesh receiveShadow>
-                <boxGeometry args={[tf.width - 0.04, 0.14, tf.depth - 0.04]} />
-                <meshStandardMaterial
-                  color={prop?.mortgaged ? '#b8b0a0' : '#e8d9b0'}
-                  roughness={0.85}
-                />
-              </mesh>
-
-              {/* Top printed tile face */}
-              <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-                <planeGeometry args={[tf.width - 0.05, tf.depth - 0.05]} />
-                <meshStandardMaterial
-                  map={textures[idx]}
-                  color={prop?.mortgaged ? '#d6d0c4' : '#ffffff'}
-                  roughness={0.82}
-                  metalness={0.01}
-                />
-              </mesh>
-            </group>
-
-            {owner && (
-              <OwnershipFlag
-                tileIndex={idx}
-                color={owner.color}
-                mortgaged={Boolean(prop?.mortgaged)}
-              />
-            )}
-          </group>
+          <mesh
+            key={`mort_${idx}`}
+            position={[tf.x, 0.205, tf.z]}
+            rotation={[-Math.PI / 2, 0, tf.rotY]}
+          >
+            <planeGeometry args={[tf.width - 0.05, tf.depth - 0.05]} />
+            <meshBasicMaterial color="#1e293b" transparent opacity={0.38} depthWrite={false} />
+          </mesh>
         );
       })}
+
+      {/* Animated ownership flags */}
+      {ownedFlags.map((f) => (
+        <OwnershipFlag key={`flag_${f.idx}`} tileIndex={f.idx} color={f.color} mortgaged={f.mortgaged} />
+      ))}
     </group>
   );
 }

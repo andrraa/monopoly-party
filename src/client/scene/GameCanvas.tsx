@@ -4,7 +4,7 @@ import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type { GameState } from '@shared/types/game';
-import { detectWebGLSupport } from '../ui/PasarMalamArt';
+import { detectWebGLTier } from '../ui/PasarMalamArt';
 import { BoardFallback2D, WebGLErrorBoundary } from '../ui/PasarMalamFallback2D';
 import { BuildingsLayer } from './BuildingsLayer';
 import { ChubbyPawns } from './ChubbyPawns';
@@ -15,8 +15,9 @@ import { NusantaraIsland } from './NusantaraIsland';
 
 export type CameraPreset = 'diorama' | 'follow' | 'top';
 
-const DPR_HD: [number, number] = [1, 1.75];
-const DPR_LOW: [number, number] = [1, 1.15];
+const DPR_HD: [number, number] = [1, 1.5];
+const DPR_LOW: [number, number] = [0.8, 1];
+const DPR_SW: [number, number] = [0.65, 0.72];
 const GL_HD = {
   antialias: true,
   powerPreference: 'high-performance' as const,
@@ -126,10 +127,12 @@ function CameraRig({
         returningToDioramaRef.current = false;
         returnDelayRef.current = 0;
 
+        const targetAlpha = 1 - Math.exp(-5.5 * dt);
+        const camAlpha = 1 - Math.exp(-4.5 * dt);
         targetVecRef.current.set(pawnPos.x * 0.72, 0.45, pawnPos.z * 0.72);
         desiredCamRef.current.set(pawnPos.x * 0.58, 9.6, pawnPos.z * 0.58 + 7.6);
-        controlsRef.current.target.lerp(targetVecRef.current, 0.08);
-        camera.position.lerp(desiredCamRef.current, 0.065);
+        controlsRef.current.target.lerp(targetVecRef.current, targetAlpha);
+        camera.position.lerp(desiredCamRef.current, camAlpha);
       } else {
         if (wasWalkingRef.current) {
           wasWalkingRef.current = false;
@@ -143,8 +146,9 @@ function CameraRig({
         }
         if (returningToDioramaRef.current) {
           const homePos = getPresetCameraPos(aspect, 'diorama');
-          controlsRef.current.target.lerp(DIORAMA_TARGET_POS, 0.07);
-          camera.position.lerp(homePos, 0.065);
+          const returnAlpha = 1 - Math.exp(-4.8 * dt);
+          controlsRef.current.target.lerp(DIORAMA_TARGET_POS, returnAlpha);
+          camera.position.lerp(homePos, returnAlpha);
           if (
             camera.position.distanceTo(homePos) < 0.08 &&
             controlsRef.current.target.distanceTo(DIORAMA_TARGET_POS) < 0.05
@@ -159,10 +163,12 @@ function CameraRig({
     }
 
     if (preset === 'follow' && !diceAnimating) {
+      const targetAlpha = 1 - Math.exp(-5.5 * dt);
+      const camAlpha = 1 - Math.exp(-4.2 * dt);
       targetVecRef.current.set(pawnPos.x * 0.72, 0.4, pawnPos.z * 0.72);
       desiredCamRef.current.set(pawnPos.x * 0.68, 9.2, pawnPos.z * 0.68 + 7.2);
-      controlsRef.current.target.lerp(targetVecRef.current, 0.08);
-      camera.position.lerp(desiredCamRef.current, 0.06);
+      controlsRef.current.target.lerp(targetVecRef.current, targetAlpha);
+      camera.position.lerp(desiredCamRef.current, camAlpha);
     }
   });
 
@@ -216,7 +222,10 @@ export function GameCanvas({
   onPawnPassedGo,
 }: GameCanvasProps) {
   const activePawnPosRef = useRef(new THREE.Vector3(5.55, 0.2, 5.55));
-  const [webglOk] = useState(() => detectWebGLSupport());
+  const [webglTier] = useState(() => detectWebGLTier());
+  const webglOk = webglTier !== 'none';
+  const isSoftware = webglTier === 'software';
+  const effectiveLow = lowQuality || isSoftware;
   const onDiceCompleteRef = useRef(onDiceComplete);
   onDiceCompleteRef.current = onDiceComplete;
 
@@ -242,10 +251,10 @@ export function GameCanvas({
     <div className="absolute inset-0 w-full h-full">
       <WebGLErrorBoundary fallback={fallback2D}>
         <Canvas
-          shadows={!lowQuality}
-          dpr={lowQuality ? DPR_LOW : DPR_HD}
+          shadows={effectiveLow ? false : 'basic'}
+          dpr={isSoftware ? DPR_SW : lowQuality ? DPR_LOW : DPR_HD}
           camera={INITIAL_CAMERA}
-          gl={lowQuality ? GL_LOW : GL_HD}
+          gl={effectiveLow ? GL_LOW : GL_HD}
         >
           <color attach="background" args={BG_ARGS} />
           <fog attach="fog" args={FOG_ARGS} />
@@ -255,7 +264,7 @@ export function GameCanvas({
             position={[9, 16, 9]}
             intensity={1.38}
             color="#fff1d6"
-            castShadow={!lowQuality}
+            castShadow={!effectiveLow}
             shadow-mapSize-width={1024}
             shadow-mapSize-height={1024}
             shadow-camera-near={2}

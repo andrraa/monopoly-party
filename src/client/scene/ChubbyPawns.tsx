@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { GameState, MoveAnimationStep, MoveTrace, PlayerState } from '@shared/types/game';
@@ -230,18 +230,17 @@ function AnimatedPawn({
     <group ref={groupRef}>
       {/* Player-colored base disc */}
       <mesh position={[0, 0.045, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.31, 0.35, 0.09, 24]} />
-        <meshStandardMaterial color={player.color} roughness={0.5} flatShading />
+        <cylinderGeometry args={[0.31, 0.35, 0.09, 18]} />
+        <meshLambertMaterial color={player.color} flatShading />
       </mesh>
 
       {/* Active turn glowing kunyit gold ring */}
       <mesh ref={ringRef} position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.35, 0.028, 8, 24]} />
-        <meshStandardMaterial
+        <torusGeometry args={[0.35, 0.028, 6, 18]} />
+        <meshLambertMaterial
           color="#f2b705"
           emissive="#f2b705"
           emissiveIntensity={isCurrentTurn ? 1.3 : 0}
-          roughness={0.35}
         />
       </mesh>
 
@@ -284,6 +283,10 @@ export function ChubbyPawns({
     };
   }, [onPawnAnimatingChange]);
 
+  const stableOnAnim = useCallback((val: boolean) => {
+    handlePawnAnim.current(val);
+  }, []);
+
   return (
     <group>
       {gameState.players.map((player, idx) => (
@@ -295,7 +298,7 @@ export function ChubbyPawns({
           diceAnimating={diceAnimating}
           moveTrace={gameState.lastMoveTrace}
           activePawnPosRef={activePawnPosRef}
-          onAnimationChange={(val) => handlePawnAnim.current(val)}
+          onAnimationChange={stableOnAnim}
           onPassedGo={onPawnPassedGo}
         />
       ))}

@@ -245,14 +245,8 @@ export function FestivalLights() {
         {bulbs.map((b) => (
           <g key={b.k}>
             <line x1={b.x} y1={b.y} x2={b.x} y2={b.y + 7} stroke="#0a1830" strokeWidth="2" />
-            <circle
-              className="pm-bulb"
-              cx={b.x}
-              cy={b.y + 12}
-              r="5"
-              fill={b.color}
-              style={{ color: b.color }}
-            />
+            <circle cx={b.x} cy={b.y + 12} r="9" fill={b.color} opacity="0.22" />
+            <circle cx={b.x} cy={b.y + 12} r="5" fill={b.color} />
           </g>
         ))}
       </svg>
@@ -349,27 +343,42 @@ export function RefereeCatSVG({
   );
 }
 
-let cachedWebGLSupport: boolean | null = null;
+export type WebGLTier = 'none' | 'software' | 'hardware';
 
-export function detectWebGLSupport(): boolean {
-  if (cachedWebGLSupport !== null) return cachedWebGLSupport;
-  if (typeof window === 'undefined') return true;
+let cachedWebGLTier: WebGLTier | null = null;
+
+export function detectWebGLTier(): WebGLTier {
+  if (cachedWebGLTier !== null) return cachedWebGLTier;
+  if (typeof window === 'undefined') return 'hardware';
   try {
     const canvas = document.createElement('canvas');
     const opts = { failIfMajorPerformanceCaveat: false };
-    const gl =
-      canvas.getContext('webgl2', opts) ||
+    const gl = (canvas.getContext('webgl2', opts) ||
       canvas.getContext('webgl', opts) ||
-      canvas.getContext('experimental-webgl', opts);
-    cachedWebGLSupport = Boolean(gl);
-    if (gl && 'getExtension' in gl) {
-      (gl as WebGLRenderingContext).getExtension('WEBGL_lose_context')?.loseContext();
+      canvas.getContext('experimental-webgl', opts)) as WebGLRenderingContext | null;
+    if (!gl) {
+      cachedWebGLTier = 'none';
+      return cachedWebGLTier;
     }
-    return cachedWebGLSupport;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = String(
+      dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) ?? ''
+    );
+    cachedWebGLTier = /swiftshader|llvmpipe|softpipe|software|basic render driver|mesa offscreen/i.test(
+      renderer
+    )
+      ? 'software'
+      : 'hardware';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return cachedWebGLTier;
   } catch {
-    cachedWebGLSupport = false;
-    return false;
+    cachedWebGLTier = 'none';
+    return 'none';
   }
+}
+
+export function detectWebGLSupport(): boolean {
+  return detectWebGLTier() !== 'none';
 }
 
 export function WebGLFallback({

@@ -1,26 +1,132 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { PawnId } from '@shared/types/game';
 
-const matCache = new Map<string, THREE.MeshStandardMaterial>();
+const matCache = new Map<string, THREE.MeshLambertMaterial>();
 
 export function pmMat(
   color: string,
-  roughness = 0.78,
+  _roughness = 0.78,
   extra?: THREE.MeshStandardMaterialParameters
-): THREE.MeshStandardMaterial {
-  const key = `${color}|${roughness}|${extra ? JSON.stringify(extra) : ''}`;
+): THREE.MeshLambertMaterial {
+  const emissive = extra?.emissive;
+  const emissiveIntensity = extra?.emissiveIntensity;
+  const transparent = extra?.transparent;
+  const opacity = extra?.opacity;
+  const side = extra?.side;
+  const key = `${color}|${emissive ? new THREE.Color(emissive).getHexString() : ''}|${emissiveIntensity ?? ''}|${transparent ?? ''}|${opacity ?? ''}|${side ?? ''}`;
   let mat = matCache.get(key);
   if (!mat) {
-    mat = new THREE.MeshStandardMaterial({
+    mat = new THREE.MeshLambertMaterial({
       color: new THREE.Color(color),
-      roughness,
-      metalness: 0.02,
       flatShading: true,
-      ...extra,
+      ...(emissive !== undefined ? { emissive } : {}),
+      ...(emissiveIntensity !== undefined ? { emissiveIntensity } : {}),
+      ...(transparent !== undefined ? { transparent } : {}),
+      ...(opacity !== undefined ? { opacity } : {}),
+      ...(side !== undefined ? { side } : {}),
     });
     matCache.set(key, mat);
   }
   return mat;
+}
+
+/**
+ * Merges static child meshes sharing the same material and shadow flags into
+ * single batched meshes, dramatically cutting WebGL draw calls.
+ */
+export function optimizeStaticGroup(
+  root: THREE.Group,
+  skipRoots?: Iterable<THREE.Object3D>
+): THREE.Group {
+  const skipSet = new Set<THREE.Object3D>(skipRoots ?? []);
+  const buckets = new Map<
+    string,
+    {
+      material: THREE.Material;
+      castShadow: boolean;
+      receiveShadow: boolean;
+      meshes: THREE.Mesh[];
+    }
+  >();
+
+  const collect = (obj: THREE.Object3D) => {
+    if (obj !== root && skipSet.has(obj)) return;
+    if (obj instanceof THREE.Mesh && !Array.isArray(obj.material)) {
+      const mat = obj.material;
+      const key = `${mat.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          material: mat,
+          castShadow: obj.castShadow,
+          receiveShadow: obj.receiveShadow,
+          meshes: [],
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.meshes.push(obj);
+      return;
+    }
+    for (const child of obj.children) {
+      collect(child);
+    }
+  };
+
+  root.updateMatrixWorld(true);
+  collect(root);
+
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const relMatrix = new THREE.Matrix4();
+
+  for (const bucket of buckets.values()) {
+    if (bucket.meshes.length < 2) continue;
+    const needsUv = Boolean((bucket.material as THREE.MeshLambertMaterial).map);
+    const prepared: THREE.BufferGeometry[] = [];
+    let valid = true;
+
+    for (const mesh of bucket.meshes) {
+      const src = mesh.geometry;
+      const g = src.index ? src.toNonIndexed() : src.clone();
+      relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld);
+      g.applyMatrix4(relMatrix);
+
+      if (!g.getAttribute('normal')) {
+        g.computeVertexNormals();
+      }
+      // Keep consistent attributes across geometries so mergeGeometries succeeds
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName === 'position' || attrName === 'normal') continue;
+        if (needsUv && attrName === 'uv') continue;
+        g.deleteAttribute(attrName);
+      }
+      if (needsUv && !g.getAttribute('uv')) {
+        valid = false;
+      }
+      prepared.push(g);
+    }
+
+    if (!valid) {
+      for (const g of prepared) g.dispose();
+      continue;
+    }
+
+    const merged = mergeGeometries(prepared, false);
+    for (const g of prepared) g.dispose();
+    if (!merged) continue;
+
+    for (const mesh of bucket.meshes) {
+      mesh.parent?.remove(mesh);
+      mesh.geometry.dispose();
+    }
+
+    const combined = new THREE.Mesh(merged, bucket.material);
+    combined.castShadow = bucket.castShadow;
+    combined.receiveShadow = bucket.receiveShadow;
+    root.add(combined);
+  }
+
+  return root;
 }
 
 function addMesh(
@@ -72,7 +178,9 @@ export function addLimb(
 }
 
 function addEye(parent: THREE.Object3D, x: number, y: number, z: number, r = 0.032) {
-  addMesh(parent, SPH(r, 10, 8), pmMat('#241812', 0.35), x, y, z);
+  const eye = addMesh(parent, SPH(r, 8, 6), pmMat('#241812', 0.35), x, y, z);
+  eye.castShadow = false;
+  eye.receiveShadow = false;
 }
 
 function buildKomodo(): THREE.Group {
@@ -251,16 +359,16 @@ function buildBakso(): THREE.Group {
   steam.position.set(0.08, 0.95, 0);
   g.add(steam);
   for (let i = 0; i < 3; i++) {
-    const sMat = new THREE.MeshStandardMaterial({
+    const sMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
-      roughness: 1,
       transparent: true,
       opacity: 0.4,
       depthWrite: false,
       flatShading: true,
     });
-    const s = addMesh(steam, SPH(0.055, 10, 8), sMat, (i - 1) * 0.09, i * 0.13, 0);
+    const s = addMesh(steam, SPH(0.055, 8, 6), sMat, (i - 1) * 0.09, i * 0.13, 0);
     s.castShadow = false;
+    s.receiveShadow = false;
   }
 
   const seller = new THREE.Group();
@@ -446,21 +554,45 @@ function buildOrangutan(): THREE.Group {
 }
 
 export function buildCharacterModel(pawnId: PawnId): THREE.Group {
+  let g: THREE.Group;
   switch (pawnId) {
     case 'komodo':
-      return buildKomodo();
+      g = buildKomodo();
+      break;
     case 'ondel':
-      return buildOndel();
+      g = buildOndel();
+      break;
     case 'bakso':
-      return buildBakso();
+      g = buildBakso();
+      break;
     case 'becak':
-      return buildBecak();
+      g = buildBecak();
+      break;
     case 'garuda':
-      return buildGaruda();
+      g = buildGaruda();
+      break;
     case 'orangutan':
     default:
-      return buildOrangutan();
+      g = buildOrangutan();
+      break;
   }
+
+  const parts = (g.userData.parts ?? {}) as Record<string, THREE.Object3D | undefined>;
+  const skip = Object.values(parts).filter((v): v is THREE.Object3D => Boolean(v));
+  optimizeStaticGroup(g, skip);
+
+  // Also merge static meshes inside animated sub-groups (e.g. Garuda body, Ondel crown, Becak driver)
+  if (pawnId === 'garuda' && parts.hover instanceof THREE.Group) {
+    const wingSkip = [parts.wingL, parts.wingR].filter((v): v is THREE.Object3D => Boolean(v));
+    optimizeStaticGroup(parts.hover, wingSkip);
+  }
+  for (const part of skip) {
+    if (part === parts.steam || part === parts.hover) continue;
+    if (part instanceof THREE.Group) {
+      optimizeStaticGroup(part);
+    }
+  }
+  return g;
 }
 
 export function idleAnimateCharacter(
@@ -491,7 +623,7 @@ export function idleAnimateCharacter(
   } else if (pawnId === 'bakso') {
     if (p.steam) {
       p.steam.children.forEach((child, i) => {
-        const sp = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+        const sp = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
         const k = (t * 0.55 + phase * 0.13 + i / 3) % 1;
         sp.position.y = k * 0.42;
         sp.position.x = (i - 1) * 0.09 + Math.sin(t * 2 + i) * 0.02;
@@ -624,7 +756,7 @@ export function buildPasarMalamStall(colorA: string, colorB: string): THREE.Grou
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const roofMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, flatShading: true });
+  const roofMat = new THREE.MeshLambertMaterial({ map: tex, flatShading: true });
   const roofL = addMesh(g, BOX(2.0, 0.05, 0.85), roofMat, 0, 2.14, 0.34);
   roofL.rotation.x = 0.52;
   const roofR = addMesh(g, BOX(2.0, 0.05, 0.85), roofMat, 0, 2.14, -0.34);
@@ -698,7 +830,7 @@ export function buildRefereeCat(): THREE.Group {
   const face = addMesh(
     card,
     new THREE.PlaneGeometry(0.28, 0.4),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 }),
+    new THREE.MeshLambertMaterial({ map: tex }),
     0,
     0,
     0.015
@@ -706,7 +838,7 @@ export function buildRefereeCat(): THREE.Group {
   face.castShadow = false;
 
   g.userData.parts = { card };
-  return g;
+  return optimizeStaticGroup(g, [card]);
 }
 
 export function buildJogloHouse(scale = 1): THREE.Group {
@@ -717,7 +849,7 @@ export function buildJogloHouse(scale = 1): THREE.Group {
   roof.scale.set(1.15, 1, 1);
   addMesh(g, CONE(0.11, 0.13, 4), pmMat('#c94c3a', 0.7), 0, 0.42, 0, 0, Math.PI / 4, 0);
   g.scale.setScalar(scale);
-  return g;
+  return optimizeStaticGroup(g);
 }
 
 export function buildJogloHotel(scale = 1): THREE.Group {
@@ -731,7 +863,7 @@ export function buildJogloHotel(scale = 1): THREE.Group {
   upperRoof.scale.set(1.15, 1, 0.9);
   const lantern = addMesh(
     g,
-    SPH(0.065, 10, 8),
+    SPH(0.065, 8, 6),
     pmMat('#f6e27a', 0.3, { emissive: new THREE.Color('#f2b705'), emissiveIntensity: 1.2 }),
     0,
     0.74,
@@ -739,5 +871,5 @@ export function buildJogloHotel(scale = 1): THREE.Group {
   );
   lantern.castShadow = false;
   g.scale.setScalar(scale);
-  return g;
+  return optimizeStaticGroup(g);
 }

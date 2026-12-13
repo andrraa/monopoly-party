@@ -8,6 +8,7 @@ import {
   buildPasarMalamStall,
   buildPasarMalamTree,
   buildRefereeCat,
+  optimizeStaticGroup,
   pmMat,
 } from './characterModels';
 
@@ -27,7 +28,7 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
     ground.receiveShadow = true;
     root.add(ground);
 
-    root.add(buildNightStars(320, 46));
+    root.add(buildNightStars(140, 46));
 
     // Inner Alun-Alun plaza floor (fits inside the 9.45 x 9.45 inner span of the board)
     const plaza = new THREE.Group();
@@ -244,7 +245,7 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
     );
 
     const cat = buildRefereeCat();
-    return { worldRoot: root, catModel: cat };
+    return { worldRoot: optimizeStaticGroup(root), catModel: cat };
   }, []);
 
   useFrame(({ clock }) => {

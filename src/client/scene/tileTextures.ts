@@ -23,12 +23,12 @@ function getPatternForGroup(group?: ColorGroup | 'transport' | 'utility'): 'stri
   return 'dots';
 }
 
-function drawTileCanvas(canvas: HTMLCanvasElement, tile: TileDef) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  const W = canvas.width;
-  const H = canvas.height;
+function drawTileCanvas(
+  ctx: CanvasRenderingContext2D,
+  tile: TileDef,
+  W: number,
+  H: number
+) {
   const isCorner =
     tile.type === 'go' ||
     tile.type === 'jail' ||
@@ -315,10 +315,12 @@ export function getTileTexture(tile: TileDef): THREE.CanvasTexture {
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 4;
 
   const redraw = () => {
-    drawTileCanvas(canvas, tile);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawTileCanvas(ctx, tile, canvas.width, canvas.height);
     texture.needsUpdate = true;
   };
   redraw();
@@ -326,6 +328,66 @@ export function getTileTexture(tile: TileDef): THREE.CanvasTexture {
 
   textureCache.set(tile.index, texture);
   return texture;
+}
+
+export interface BoardTileAtlas {
+  texture: THREE.CanvasTexture;
+  cols: number;
+  rows: number;
+  cellW: number;
+  cellH: number;
+  atlasW: number;
+  atlasH: number;
+}
+
+let cachedAtlas: BoardTileAtlas | null = null;
+
+/**
+ * Packs all 40 board tiles into a single 2048x1920 CanvasTexture atlas so the
+ * entire 40-tile board renders in 1 draw call instead of 40.
+ */
+export function getBoardTileAtlas(tiles: readonly TileDef[]): BoardTileAtlas {
+  if (cachedAtlas) return cachedAtlas;
+  ensureFontsRedraw();
+
+  const cols = 8;
+  const rows = 5;
+  const cellW = 256;
+  const cellH = 384;
+  const atlasW = cols * cellW;
+  const atlasH = rows * cellH;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = atlasW;
+  canvas.height = atlasH;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+
+  const redraw = () => {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, atlasW, atlasH);
+    for (let i = 0; i < tiles.length; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      ctx.save();
+      ctx.translate(col * cellW, row * cellH);
+      ctx.beginPath();
+      ctx.rect(0, 0, cellW, cellH);
+      ctx.clip();
+      drawTileCanvas(ctx, tiles[i], cellW, cellH);
+      ctx.restore();
+    }
+    texture.needsUpdate = true;
+  };
+
+  redraw();
+  redrawCallbacks.push(redraw);
+
+  cachedAtlas = { texture, cols, rows, cellW, cellH, atlasW, atlasH };
+  return cachedAtlas;
 }
 
 function drawRoundedRect(
