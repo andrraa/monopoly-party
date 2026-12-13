@@ -6,6 +6,11 @@ export interface PawnAssetMeta {
   tagline: string;
   accentColor: string;
   glbUrl: string | null;
+  quips: {
+    buy: string;
+    rent: string;
+    bankrupt: string;
+  };
 }
 
 export interface LandmarkAssetMeta {
@@ -18,49 +23,79 @@ export const PAWN_ASSETS: readonly PawnAssetMeta[] = [
   {
     id: 'komodo',
     name: 'Komo Komodo',
-    tagline: 'Si kadal gendut bersyal pantai',
-    accentColor: '#22C55E',
-    glbUrl: null, // Drop-in override: '/assets/models/pawns/komodo.glb'
+    tagline: 'Merayap pelan, rebutnya pasti.',
+    accentColor: '#2e9e6b',
+    glbUrl: null,
+    quips: {
+      buy: 'Pelan-pelan, kota ini resmi masuk wilayah Komo.',
+      rent: 'Jangan buru-buru lewat, setor sewa dulu ya.',
+      bankrupt: 'Komo pulang dulu ke pulau buat isi tenaga.',
+    },
   },
   {
     id: 'ondel',
     name: 'Oni Ondel-Ondel',
-    tagline: 'Ikon Betawi bermahkota kembang',
-    accentColor: '#EC4899',
-    glbUrl: null, // Drop-in override: '/assets/models/pawns/ondel.glb'
+    tagline: 'Di mana ada Oni, di situ ada pesta.',
+    accentColor: '#c94c3a',
+    glbUrl: null,
+    quips: {
+      buy: 'Pasang kembang kelapa! Kota baru buat pesta Oni.',
+      rent: 'Mampir ke hajatan Oni, bayar sewanya dulu.',
+      bankrupt: 'Musik berhenti dulu, Oni kehabisan modal.',
+    },
   },
   {
     id: 'bakso',
     name: 'Gerobak Bakso',
-    tagline: 'Kelezatan keliling kuah hangat',
-    accentColor: '#3B82F6',
-    glbUrl: null, // Drop-in override: '/assets/models/pawns/bakso.glb'
+    tagline: 'Sewa boleh mahal, bakso tetap hangat.',
+    accentColor: '#f07d2b',
+    glbUrl: null,
+    quips: {
+      buy: 'Buka cabang baru, kuah hangat siap melayani.',
+      rent: 'Mampir makan bakso sekalian bayar sewa ya.',
+      bankrupt: 'Gerobak dorong pulang dulu, stok kuah habis.',
+    },
   },
   {
     id: 'becak',
     name: 'Becak Ceria',
-    tagline: 'Santai keliling kota Nusantara',
-    accentColor: '#F59E0B',
-    glbUrl: null, // Drop-in override: '/assets/models/pawns/becak.glb'
+    tagline: 'Kayuh terus sampai Jakarta.',
+    accentColor: '#12907f',
+    glbUrl: null,
+    quips: {
+      buy: 'Parkir becak di sini, rutenya makin panjang.',
+      rent: 'Kring-kring! Ongkos mampir jangan lupa.',
+      bankrupt: 'Rantai lepas, Becak Ceria menepi dulu.',
+    },
   },
   {
     id: 'garuda',
     name: 'Gara Garuda',
-    tagline: 'Anak Garuda emas menggemaskan',
-    accentColor: '#EAB308',
-    glbUrl: null, // Drop-in override: '/assets/models/pawns/garuda.glb'
+    tagline: 'Terbang tinggi, lihat semua kota.',
+    accentColor: '#f2b705',
+    glbUrl: null,
+    quips: {
+      buy: 'Dari atas sudah kelihatan, kota ini milik Gara.',
+      rent: 'Mendarat di wilayah Gara ada tarifnya.',
+      bankrupt: 'Gara melipat sayap dulu untuk ronde ini.',
+    },
   },
   {
     id: 'orangutan',
     name: 'Uta Orangutan',
-    tagline: 'Penjaga rimba penggemar pisang',
-    accentColor: '#F97316',
-    glbUrl: null, // Drop-in override: '/assets/models/pawns/orangutan.glb'
+    tagline: 'Tangan panjang, jangkauan properti luas.',
+    accentColor: '#d96f26',
+    glbUrl: null,
+    quips: {
+      buy: 'Satu tarikan tangan, kota ini langsung aman.',
+      rent: 'Titip ongkos sewa sebelum lanjut jalan.',
+      bankrupt: 'Uta istirahat dulu sambil makan pisang.',
+    },
   },
 ] as const;
 
 export const LANDMARK_ASSETS: Record<LandmarkAssetMeta['id'], LandmarkAssetMeta> = {
-  monas: { id: 'monas', name: 'Monas Chubby', glbUrl: null },
+  monas: { id: 'monas', name: 'Monas Pasar Malam', glbUrl: null },
   borobudur: { id: 'borobudur', name: 'Candi Borobudur Mini', glbUrl: null },
   pura: { id: 'pura', name: 'Gapura Pura Bali', glbUrl: null },
 };

@@ -1,189 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
-import type { GameState, MoveAnimationStep, MoveTrace, PawnId, PlayerState } from '@shared/types/game';
-import { ChubbyModel } from '../assets/ChubbyModel';
-import { getPawnMeta } from '../assets/manifest';
+import type { GameState, MoveAnimationStep, MoveTrace, PlayerState } from '@shared/types/game';
 import { audioManager } from '../store/audioManager';
 import { getPawnWorldPosition } from './boardCoords';
-
-function CuteEyes({ y = 0.62, z = 0.24, spread = 0.09 }: { y?: number; z?: number; spread?: number }) {
-  return (
-    <group>
-      {[-spread, spread].map((ex, i) => (
-        <group key={i} position={[ex, y, z]}>
-          <mesh>
-            <sphereGeometry args={[0.042, 10, 10]} />
-            <meshStandardMaterial color="#0F172A" roughness={0.2} />
-          </mesh>
-          <mesh position={[0.012, 0.014, 0.03]}>
-            <sphereGeometry args={[0.014, 6, 6]} />
-            <meshBasicMaterial color="#FFFFFF" />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
-}
-
-function ProceduralPawnMesh({ pawn }: { pawn: PawnId }) {
-  switch (pawn) {
-    case 'komodo':
-      return (
-        <group>
-          {/* Chubby green body */}
-          <mesh position={[0, 0.34, 0]} scale={[1.1, 0.95, 1.2]} castShadow>
-            <sphereGeometry args={[0.28, 16, 16]} />
-            <meshStandardMaterial color="#4ADE80" roughness={0.65} />
-          </mesh>
-          {/* Red scarf */}
-          <mesh position={[0, 0.52, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <torusGeometry args={[0.19, 0.055, 10, 18]} />
-            <meshStandardMaterial color="#EF4444" roughness={0.55} />
-          </mesh>
-          {/* Big round head */}
-          <mesh position={[0, 0.68, 0.06]} scale={[1.05, 0.92, 1.25]} castShadow>
-            <sphereGeometry args={[0.22, 16, 16]} />
-            <meshStandardMaterial color="#22C55E" roughness={0.65} />
-          </mesh>
-          {/* Cute tail */}
-          <mesh position={[0, 0.2, -0.3]} rotation={[0.5, 0, 0]} castShadow>
-            <coneGeometry args={[0.12, 0.35, 12]} />
-            <meshStandardMaterial color="#22C55E" roughness={0.65} />
-          </mesh>
-          <CuteEyes y={0.72} z={0.28} spread={0.09} />
-        </group>
-      );
-
-    case 'ondel':
-      return (
-        <group>
-          {/* Chubby Batik gown */}
-          <mesh position={[0, 0.32, 0]} castShadow>
-            <cylinderGeometry args={[0.2, 0.3, 0.44, 16]} />
-            <meshStandardMaterial color="#EC4899" roughness={0.65} />
-          </mesh>
-          {/* Big round face */}
-          <mesh position={[0, 0.66, 0]} castShadow>
-            <sphereGeometry args={[0.24, 16, 16]} />
-            <meshStandardMaterial color="#FDE68A" roughness={0.6} />
-          </mesh>
-          {/* Kembang kelapa crown */}
-          {[-0.22, -0.11, 0, 0.11, 0.22].map((kx, idx) => (
-            <mesh key={idx} position={[kx, 0.95 - Math.abs(kx) * 0.3, 0]} castShadow>
-              <sphereGeometry args={[0.055, 8, 8]} />
-              <meshStandardMaterial
-                color={['#EF4444', '#FACC15', '#38BDF8', '#22C55E', '#A855F7'][idx]}
-                roughness={0.45}
-              />
-            </mesh>
-          ))}
-          <CuteEyes y={0.68} z={0.22} spread={0.085} />
-        </group>
-      );
-
-    case 'bakso':
-      return (
-        <group>
-          {/* Cart body */}
-          <RoundedBox args={[0.5, 0.36, 0.42]} radius={0.08} smoothness={2} position={[0, 0.36, 0]} castShadow>
-            <meshStandardMaterial color="#38BDF8" roughness={0.6} />
-          </RoundedBox>
-          {/* Wood top */}
-          <RoundedBox args={[0.54, 0.08, 0.46]} radius={0.03} smoothness={2} position={[0, 0.56, 0]} castShadow>
-            <meshStandardMaterial color="#D97706" roughness={0.7} />
-          </RoundedBox>
-          {/* Soup pot + meatballs */}
-          <mesh position={[0, 0.68, 0]} castShadow>
-            <cylinderGeometry args={[0.14, 0.12, 0.16, 14]} />
-            <meshStandardMaterial color="#E2E8F0" roughness={0.35} metalness={0.4} />
-          </mesh>
-          {/* Wheels */}
-          {[-0.22, 0.22].map((wx, i) => (
-            <mesh key={i} position={[wx, 0.16, 0]} rotation={[0, Math.PI / 2, 0]} castShadow>
-              <torusGeometry args={[0.1, 0.04, 8, 14]} />
-              <meshStandardMaterial color="#334155" roughness={0.75} />
-            </mesh>
-          ))}
-          <CuteEyes y={0.4} z={0.21} spread={0.09} />
-        </group>
-      );
-
-    case 'becak':
-      return (
-        <group>
-          <RoundedBox args={[0.44, 0.26, 0.44]} radius={0.09} smoothness={2} position={[0, 0.28, 0.04]} castShadow>
-            <meshStandardMaterial color="#F59E0B" roughness={0.6} />
-          </RoundedBox>
-          {/* Canopy */}
-          <mesh position={[0, 0.62, -0.02]} scale={[1.15, 0.7, 1.1]} castShadow>
-            <sphereGeometry args={[0.25, 14, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#FDE047" roughness={0.55} />
-          </mesh>
-          {[-0.23, 0.23].map((wx, i) => (
-            <mesh key={i} position={[wx, 0.16, 0.05]} rotation={[0, Math.PI / 2, 0]} castShadow>
-              <torusGeometry args={[0.11, 0.04, 8, 14]} />
-              <meshStandardMaterial color="#1E293B" roughness={0.75} />
-            </mesh>
-          ))}
-          <CuteEyes y={0.32} z={0.26} spread={0.08} />
-        </group>
-      );
-
-    case 'garuda':
-      return (
-        <group>
-          <mesh position={[0, 0.34, 0]} castShadow>
-            <sphereGeometry args={[0.27, 16, 16]} />
-            <meshStandardMaterial color="#F59E0B" roughness={0.55} />
-          </mesh>
-          <mesh position={[0, 0.66, 0.03]} castShadow>
-            <sphereGeometry args={[0.23, 16, 16]} />
-            <meshStandardMaterial color="#FACC15" roughness={0.5} />
-          </mesh>
-          {/* Cute wings */}
-          {[-0.28, 0.28].map((wx, i) => (
-            <mesh key={i} position={[wx, 0.38, -0.02]} rotation={[0, 0, wx < 0 ? 0.5 : -0.5]} scale={[0.5, 1.1, 0.8]} castShadow>
-              <sphereGeometry args={[0.16, 10, 10]} />
-              <meshStandardMaterial color="#D97706" roughness={0.6} />
-            </mesh>
-          ))}
-          {/* Rounded golden beak */}
-          <mesh position={[0, 0.64, 0.25]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <coneGeometry args={[0.075, 0.14, 12]} />
-            <meshStandardMaterial color="#FB923C" roughness={0.45} />
-          </mesh>
-          <CuteEyes y={0.72} z={0.23} spread={0.085} />
-        </group>
-      );
-
-    case 'orangutan':
-      return (
-        <group>
-          <mesh position={[0, 0.34, 0]} scale={[1.15, 0.98, 1.05]} castShadow>
-            <sphereGeometry args={[0.28, 16, 16]} />
-            <meshStandardMaterial color="#EA580C" roughness={0.72} />
-          </mesh>
-          <mesh position={[0, 0.68, 0.02]} castShadow>
-            <sphereGeometry args={[0.23, 16, 16]} />
-            <meshStandardMaterial color="#F97316" roughness={0.7} />
-          </mesh>
-          {/* Chubby face mask */}
-          <mesh position={[0, 0.65, 0.15]} scale={[1.1, 0.9, 0.6]} castShadow>
-            <sphereGeometry args={[0.16, 12, 12]} />
-            <meshStandardMaterial color="#FED7AA" roughness={0.65} />
-          </mesh>
-          {/* Yellow banana */}
-          <mesh position={[0.24, 0.42, 0.16]} rotation={[0.4, 0, -0.5]} castShadow>
-            <capsuleGeometry args={[0.045, 0.16, 6, 10]} />
-            <meshStandardMaterial color="#FACC15" roughness={0.45} />
-          </mesh>
-          <CuteEyes y={0.7} z={0.24} spread={0.075} />
-        </group>
-      );
-  }
-}
+import { buildCharacterModel, idleAnimateCharacter } from './characterModels';
 
 interface SinglePawnProps {
   player: PlayerState;
@@ -216,6 +37,12 @@ function AnimatedPawn({
   const groupRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
+
+  const characterModel = useMemo(() => {
+    const m = buildCharacterModel(player.pawn);
+    m.userData.baseY = 0;
+    return m;
+  }, [player.pawn]);
 
   const animRef = useRef({
     displayPos: player.position,
@@ -252,8 +79,8 @@ function AnimatedPawn({
 
   useEffect(() => {
     if (player.bankrupt && animRef.current.isMoving) {
-      animRef.current.stepQueue = [];
       animRef.current.isMoving = false;
+      animRef.current.stepQueue = [];
       onAnimationChange?.(false);
     }
   }, [player.bankrupt, onAnimationChange]);
@@ -261,13 +88,12 @@ function AnimatedPawn({
   useEffect(() => {
     const anim = animRef.current;
     if (!anim.initialized) {
+      anim.initialized = true;
       anim.displayPos = player.position;
       anim.lastTraceId = moveTrace?.id ?? 0;
-      anim.initialized = true;
       return;
     }
 
-    // Prefer explicit sequential trace (so Go-To-Jail / Chance cards walk to trigger tile FIRST, then warp!)
     if (
       moveTrace &&
       moveTrace.playerId === player.id &&
@@ -327,7 +153,6 @@ function AnimatedPawn({
           isFinalStep && nextTile === player.position && player.inJail
         );
 
-        // Smooth facing angle toward walk direction
         const dx = toPos[0] - fromPos[0];
         const dz = toPos[2] - fromPos[2];
         if (dx * dx + dz * dz > 0.0001) {
@@ -368,18 +193,14 @@ function AnimatedPawn({
         slotIndex,
         anim.displayPos === player.position && player.inJail
       );
-      const idleBob = isCurrentTurn && !diceAnimating ? Math.sin(clock.elapsedTime * 3.0) * 0.035 : 0;
-      targetVecRef.current.set(rest[0], rest[1] + idleBob, rest[2]);
+      targetVecRef.current.set(rest[0], rest[1], rest[2]);
       groupRef.current.position.lerp(targetVecRef.current, 0.16);
     }
 
-    // Apply smooth facing + slight forward lean while hopping
     bodyRef.current.rotation.y = anim.facingY;
-    bodyRef.current.rotation.x = shouldWalk && anim.stepProgress > 0
-      ? Math.sin(anim.stepProgress * Math.PI) * 0.14
-      : 0;
+    bodyRef.current.rotation.x =
+      shouldWalk && anim.stepProgress > 0 ? Math.sin(anim.stepProgress * Math.PI) * 0.14 : 0;
 
-    // Squash & stretch recovery
     if (anim.squash > 0.01) {
       anim.squash = Math.max(0, anim.squash - dt * 4.2);
       const sy = 1 - anim.squash * 0.2;
@@ -391,8 +212,10 @@ function AnimatedPawn({
       bodyRef.current.scale.set(1, 1, 1);
     }
 
+    idleAnimateCharacter(characterModel, player.pawn, clock.elapsedTime, slotIndex * 1.7, false);
+
     if (ringRef.current && isCurrentTurn) {
-      const pulse = 1 + Math.sin(clock.elapsedTime * 4) * 0.08;
+      const pulse = 1 + Math.sin(clock.elapsedTime * 3.8) * 0.07;
       ringRef.current.scale.set(pulse, pulse, 1);
     }
 
@@ -403,30 +226,30 @@ function AnimatedPawn({
 
   if (player.bankrupt) return null;
 
-  const meta = getPawnMeta(player.pawn);
-
   return (
     <group ref={groupRef}>
-      {/* Player Base Disc */}
-      <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.28, 0.31, 0.07, 18]} />
-        <meshStandardMaterial color={player.color} roughness={0.45} />
+      {/* Player-colored base disc */}
+      <mesh position={[0, 0.045, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.31, 0.35, 0.09, 24]} />
+        <meshStandardMaterial color={player.color} roughness={0.5} flatShading />
       </mesh>
 
-      {/* Active turn glowing floor ring */}
-      {isCurrentTurn && (
-        <mesh ref={ringRef} position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.34, 0.42, 24]} />
-          <meshBasicMaterial color="#FACC15" transparent opacity={0.9} />
-        </mesh>
-      )}
-
-      {/* Chubby Pawn Body */}
-      <group ref={bodyRef} scale={0.78}>
-        <ChubbyModel
-          glbUrl={meta.glbUrl}
-          fallback={<ProceduralPawnMesh pawn={player.pawn} />}
+      {/* Active turn glowing kunyit gold ring */}
+      <mesh ref={ringRef} position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.35, 0.028, 8, 24]} />
+        <meshStandardMaterial
+          color="#f2b705"
+          emissive="#f2b705"
+          emissiveIntensity={isCurrentTurn ? 1.3 : 0}
+          roughness={0.35}
         />
+      </mesh>
+
+      {/* Distinct low-poly 3D character */}
+      <group ref={bodyRef} position={[0, 0.09, 0]}>
+        <group scale={0.68}>
+          <primitive object={characterModel} />
+        </group>
       </group>
     </group>
   );
@@ -447,43 +270,19 @@ export function ChubbyPawns({
   onPawnAnimatingChange,
   onPawnPassedGo,
 }: ChubbyPawnsProps) {
-  const currentId = gameState.players[gameState.currentPlayerIndex]?.id;
-  const movingIdsRef = useRef<Set<string>>(new Set());
-  const callbacksRef = useRef<Map<string, (moving: boolean) => void>>(new Map());
-  const onChangeRef = useRef(onPawnAnimatingChange);
-  onChangeRef.current = onPawnAnimatingChange;
+  const activeCountRef = useRef(0);
 
-  const getPawnCallback = (playerId: string) => {
-    let cb = callbacksRef.current.get(playerId);
-    if (!cb) {
-      cb = (moving: boolean) => {
-        const set = movingIdsRef.current;
-        const prevBusy = set.size > 0;
-        if (moving) set.add(playerId);
-        else set.delete(playerId);
-        const nextBusy = set.size > 0;
-        if (prevBusy !== nextBusy) {
-          onChangeRef.current?.(nextBusy);
-        }
-      };
-      callbacksRef.current.set(playerId, cb);
-    }
-    return cb;
-  };
+  const handlePawnAnim = useRef((animating: boolean) => {
+    activeCountRef.current = Math.max(0, activeCountRef.current + (animating ? 1 : -1));
+    onPawnAnimatingChange?.(activeCountRef.current > 0);
+  });
 
   useEffect(() => {
-    const activeIds = new Set(gameState.players.filter((p) => !p.bankrupt).map((p) => p.id));
-    let changed = false;
-    for (const id of Array.from(movingIdsRef.current)) {
-      if (!activeIds.has(id)) {
-        movingIdsRef.current.delete(id);
-        changed = true;
-      }
-    }
-    if (changed && movingIdsRef.current.size === 0) {
-      onChangeRef.current?.(false);
-    }
-  }, [gameState.players]);
+    handlePawnAnim.current = (animating: boolean) => {
+      activeCountRef.current = Math.max(0, activeCountRef.current + (animating ? 1 : -1));
+      onPawnAnimatingChange?.(activeCountRef.current > 0);
+    };
+  }, [onPawnAnimatingChange]);
 
   return (
     <group>
@@ -492,11 +291,11 @@ export function ChubbyPawns({
           key={player.id}
           player={player}
           slotIndex={idx}
-          isCurrentTurn={player.id === currentId}
+          isCurrentTurn={idx === gameState.currentPlayerIndex}
           diceAnimating={diceAnimating}
           moveTrace={gameState.lastMoveTrace}
-          activePawnPosRef={player.id === currentId ? activePawnPosRef : undefined}
-          onAnimationChange={getPawnCallback(player.id)}
+          activePawnPosRef={activePawnPosRef}
+          onAnimationChange={(val) => handlePawnAnim.current(val)}
           onPassedGo={onPawnPassedGo}
         />
       ))}

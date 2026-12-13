@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { GROUP_COLORS, GROUP_LABELS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import {
+  calculateRent,
   canTakeoverProperty,
   getAllowedUpgradeTargets,
   getMaxRegularHousesForPlayer,
@@ -8,12 +9,14 @@ import {
   getTakeoverCost,
   isLandmark,
 } from '@shared/engine/rules';
+import { getPawnMeta } from '../assets/manifest';
 import { useGameStore } from '../store/gameStore';
+import { CitySkylineSVG, RefereeCatSVG } from './PasarMalamArt';
 
 function formatBuildingTier(houses: number): string {
-  if (houses >= 5) return 'Landmark';
-  if (houses === 0) return 'Tanah';
-  return `${houses} Rumah`;
+  if (houses >= 5) return 'Hotel';
+  if (houses === 0) return 'Tanah kosong';
+  return `${houses} rumah joglo`;
 }
 
 export function TileActionModal() {
@@ -62,6 +65,16 @@ export function TileActionModal() {
     }
   }, [activeTileAction?.kind, activeTileAction?.tileIndex, activeTileAction?.playerId]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && inspectedTile !== null && !activeTileAction) {
+        setInspectedTile(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectedTile, activeTileAction, setInspectedTile]);
+
   // 1. Debt Resolution Modal
   if (!isBusyAnimating && gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt) {
     const debt = gameState.pendingDebt;
@@ -75,43 +88,41 @@ export function TileActionModal() {
 
     const enough = debtor.cash >= debt.amount;
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 safe-hud">
-        <div className="chubby-card rounded-3xl max-w-lg w-full max-h-full overflow-y-auto p-3.5 sm:p-4 grid grid-cols-12 gap-3 text-slate-800">
-          <div className="col-span-7 flex flex-col justify-center">
-            <span className="text-xs font-extrabold text-rose-600 uppercase">
-              Tagihan Harus Dilunasi
-            </span>
-            <h3 className="font-display text-xl font-bold text-slate-900 mt-0.5">
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#040b18]/75 p-4">
+        <div className="pm-panel max-w-md w-full p-5 space-y-4">
+          <div>
+            <h3 className="font-display font-extrabold text-[1.45rem] text-[color:var(--cream)] leading-tight">
               {debt.reason}
             </h3>
-            <p className="text-sm font-bold text-slate-600 mt-1">
-              Total Utang: <span className="text-rose-600">{formatRupiah(debt.amount)}</span> • Kas Kamu:{' '}
-              <span className="text-emerald-700">{formatRupiah(debtor.cash)}</span>
+            <p className="text-[length:var(--text-body)] text-[color:var(--muted)] mt-1.5 tabular-nums">
+              Tagihan <b className="text-[#ff9c8e]">{formatRupiah(debt.amount)}</b> · Saldomu{' '}
+              <b className="text-[color:var(--kunyit)]">{formatRupiah(debtor.cash)}</b>
             </p>
-            <p className="text-xs font-semibold text-slate-500 mt-1">
+            <p className="text-[length:var(--text-sm)] text-[color:var(--muted)] mt-1">
               Jual bangunan atau gadaikan properti untuk menambah uang tunai.
             </p>
           </div>
-          <div className="col-span-5 flex flex-col justify-center gap-2">
+
+          <div className="grid gap-2.5">
             <button
               type="button"
               disabled={!enough}
               onClick={() => dispatchIntent({ type: 'PAY_DEBT' }, debtor.id)}
-              className="chubby-btn py-2.5 px-3 rounded-2xl bg-emerald-500 text-white font-display font-bold text-sm border-b-4 border-emerald-700 disabled:opacity-45 cursor-pointer"
+              className="pm-cta-daun w-full rounded-2xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer"
             >
               Lunasi {formatRupiah(debt.amount)}
             </button>
             <button
               type="button"
               onClick={() => setActiveDrawer('properties')}
-              className="chubby-btn py-2 px-3 rounded-2xl bg-amber-400 text-amber-950 font-display font-bold text-xs border-b-4 border-amber-600 cursor-pointer"
+              className="pm-cta-gold w-full rounded-2xl py-3 text-[1.05rem] cursor-pointer"
             >
               Kelola &amp; Gadai Aset
             </button>
             <button
               type="button"
               onClick={() => dispatchIntent({ type: 'DECLARE_BANKRUPTCY' }, debtor.id)}
-              className="chubby-btn py-2 px-3 rounded-2xl bg-rose-500 text-white font-display font-bold text-xs border-b-4 border-rose-700 cursor-pointer"
+              className="pm-transition w-full min-h-[44px] rounded-xl bg-[var(--brick)]/20 border border-[var(--brick)]/55 text-[#ffd2cb] font-bold text-[length:var(--text-body)] hover:bg-[var(--brick)]/35 cursor-pointer"
             >
               Menyerah (Bangkrut)
             </button>
@@ -121,258 +132,287 @@ export function TileActionModal() {
     );
   }
 
-  // 2. Drawn Card Reveal
-  if (gameState.lastCard && canControlCurrent) {
+  // 2. Chance / Community Card Reveal Modal with Referee Cat mascot
+  if (!isBusyAnimating && gameState.lastCard) {
     const card = gameState.lastCard;
     const isChance = card.deck === 'chance';
+    const cardOwner = currentPlayer;
+    const canDismiss = canControlCurrent;
+
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 safe-hud">
-        <div className="chubby-card rounded-3xl max-w-md w-full max-h-full overflow-y-auto p-4 flex flex-col items-center text-center gap-2.5">
-          <span
-            className={`px-3 py-1 rounded-full font-display font-bold text-xs text-white ${
-              isChance ? 'bg-orange-500' : 'bg-sky-500'
-            }`}
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#040b18]/75 p-4">
+        <div className="pm-postcard pm-card-flip max-w-[400px] w-full overflow-hidden">
+          <div
+            className="px-5 py-4 flex items-center justify-between gap-3 text-white"
+            style={{ backgroundColor: isChance ? '#c94c3a' : '#2e9e6b' }}
           >
-            {isChance ? 'KARTU KEJUTAN' : 'DANA NUSANTARA'}
-          </span>
-          <h3 className="font-display text-xl font-bold text-slate-900">{card.title}</h3>
-          <p className="text-sm font-bold text-slate-600">{card.description}</p>
-          <button
-            type="button"
-            onClick={() => dispatchIntent({ type: 'DISMISS_CARD' })}
-            className="chubby-btn mt-1 py-2.5 px-8 rounded-2xl bg-emerald-500 text-white font-display font-bold text-sm border-b-4 border-emerald-700 cursor-pointer"
-          >
-            Oke!
-          </button>
+            <div>
+              <div className="text-[length:var(--text-sm)] font-bold opacity-90">
+                {isChance ? 'Kartu Kejutan' : 'Dana Nusantara'}
+              </div>
+              <h3 className="font-display font-extrabold text-[1.55rem] leading-tight mt-0.5">
+                {card.title}
+              </h3>
+            </div>
+            <RefereeCatSVG deck={card.deck} className="w-[74px] h-[68px] shrink-0" />
+          </div>
+
+          <div className="p-5 space-y-4">
+            <p className="text-[length:var(--text-body)] font-semibold text-[color:var(--ink)] leading-relaxed">
+              {card.description}
+            </p>
+            <p className="text-[length:var(--text-sm)] text-[color:var(--ink-soft)]">
+              Ditarik oleh <b className="text-[color:var(--ink)]">{cardOwner?.name ?? 'Pemain'}</b>
+            </p>
+
+            {canDismiss && cardOwner ? (
+              <button
+                type="button"
+                onClick={() => dispatchIntent({ type: 'DISMISS_CARD' }, cardOwner.id)}
+                className="pm-cta-daun w-full rounded-2xl py-3.5 text-[1.15rem] cursor-pointer"
+              >
+                Lanjutkan
+              </button>
+            ) : (
+              <div className="text-center text-[length:var(--text-sm)] font-bold text-[color:var(--ink-soft)] py-2">
+                Menunggu {cardOwner?.name ?? 'pemain'} melanjutkan...
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
-  // 3. Pending Buy / Upgrade / Takeover OR Tile Inspection
-  const targetTileIndex = activeTileAction?.tileIndex ?? inspectedTile;
-  if (targetTileIndex === null) return null;
+  // 3. Property Postcard Modal (Buy / Upgrade / Takeover / Inspect)
+  const tileIndex = activeTileAction ? activeTileAction.tileIndex : inspectedTile;
+  if (tileIndex === null) return null;
 
-  const tile = getTile(targetTileIndex);
-  const prop = gameState.properties[targetTileIndex];
-  const owner = prop?.ownerId
-    ? gameState.players.find((p) => p.id === prop.ownerId)
-    : null;
-  const headerColor = tile.group ? GROUP_COLORS[tile.group] : '#0EA5E9';
-  const isBuyPrompt =
-    activeTileAction?.kind === 'BUY_OR_AUCTION' && activeTileAction.tileIndex === targetTileIndex;
-  const isUpgradePrompt =
-    activeTileAction?.kind === 'UPGRADE_PROPERTY' && activeTileAction.tileIndex === targetTileIndex;
-  const isTakeoverPrompt =
-    activeTileAction?.kind === 'TAKEOVER_PROPERTY' && activeTileAction.tileIndex === targetTileIndex;
-  const isActionPrompt = isBuyPrompt || isUpgradePrompt || isTakeoverPrompt;
+  const tile = getTile(tileIndex);
+  const prop = gameState.properties[tileIndex];
+  const owner = prop?.ownerId ? gameState.players.find((p) => p.id === prop.ownerId) : null;
+  const skylineColor = tile.group
+    ? GROUP_COLORS[tile.group]
+    : tile.type === 'transport'
+    ? '#33415e'
+    : tile.type === 'utility'
+    ? '#12907f'
+    : '#5f3c1a';
 
-  const currentHouses = prop?.houses ?? 0;
-  const tileIsLandmark = isLandmark(prop);
+  const groupLabel = tile.group
+    ? GROUP_LABELS[tile.group]
+    : tile.type === 'transport'
+    ? 'Transportasi'
+    : tile.type === 'utility'
+    ? 'Utilitas'
+    : 'Petak khusus';
 
-  // LGR Buy tier options
-  const maxBuyHouses = currentPlayer ? getMaxRegularHousesForPlayer(currentPlayer) : 2;
+  const isBuyMode = activeTileAction?.kind === 'BUY_OR_AUCTION';
+  const isUpgradeMode = activeTileAction?.kind === 'UPGRADE_PROPERTY';
+  const isTakeoverMode = activeTileAction?.kind === 'TAKEOVER_PROPERTY';
+  const isForcedAction = Boolean(activeTileAction);
+
+  // Build Buy options
+  const maxBuyHouses =
+    isBuyMode && currentPlayer && tile.type === 'property'
+      ? Math.min(getMaxRegularHousesForPlayer(currentPlayer), gameState.housesRemaining)
+      : 0;
+  const clampedBuyHouses = Math.min(selectedBuyHouses, maxBuyHouses);
   const buyTotalCost =
-    (tile.price ?? 0) + (tile.type === 'property' ? selectedBuyHouses * (tile.houseCost ?? 0) : 0);
-  const canAffordBuy = Boolean(
-    currentPlayer &&
-      currentPlayer.cash >= buyTotalCost &&
-      selectedBuyHouses <= maxBuyHouses &&
-      selectedBuyHouses <= gameState.housesRemaining
+    (tile.price ?? 0) + (tile.houseCost ?? 0) * (tile.type === 'property' ? clampedBuyHouses : 0);
+  const canAffordBuy = Boolean(currentPlayer && currentPlayer.cash >= buyTotalCost);
+
+  // Build Upgrade options
+  const upgradeTargets =
+    isUpgradeMode && currentPlayer
+      ? getAllowedUpgradeTargets(gameState, currentPlayer.id, tileIndex)
+      : [];
+  const validUpgradeTarget = upgradeTargets.includes(selectedUpgradeTarget)
+    ? selectedUpgradeTarget
+    : upgradeTargets[0] ?? null;
+  const currentHouses = prop?.houses ?? 0;
+  const upgradeDeltaCost =
+    validUpgradeTarget !== null && tile.houseCost
+      ? validUpgradeTarget === 5
+        ? tile.houseCost
+        : (validUpgradeTarget - currentHouses) * tile.houseCost
+      : 0;
+  const canAffordUpgrade = Boolean(
+    currentPlayer && validUpgradeTarget !== null && currentPlayer.cash >= upgradeDeltaCost
   );
 
-  // LGR Upgrade / Landmark options
-  const upgradeTargets =
-    isUpgradePrompt && currentPlayer
-      ? getAllowedUpgradeTargets(gameState, currentPlayer.id, tile.index)
-      : [];
-  const effectiveUpgradeTarget = upgradeTargets.includes(selectedUpgradeTarget)
-    ? selectedUpgradeTarget
-    : upgradeTargets[0] ?? 1;
-  const isLandmarkUpgrade = effectiveUpgradeTarget === 5;
-  const upgradeCost = isLandmarkUpgrade
-    ? tile.houseCost ?? 0
-    : Math.max(0, effectiveUpgradeTarget - currentHouses) * (tile.houseCost ?? 0);
+  // Takeover check
+  const takeoverCheck: { ok: boolean; reason?: string } =
+    isTakeoverMode && currentPlayer
+      ? canTakeoverProperty(gameState, currentPlayer.id, tileIndex)
+      : { ok: false };
+  const takeoverCost = getTakeoverCost(gameState, tileIndex);
 
-  // LGR Takeover info
-  const takeoverCheck =
-    isTakeoverPrompt && currentPlayer
-      ? canTakeoverProperty(gameState, currentPlayer.id, tile.index)
-      : { ok: false, cost: getTakeoverCost(gameState, tile.index) };
+  // Rent rows for clean postcard table
+  const rentRows: Array<[string, string]> = [];
+  if (tile.type === 'property' && tile.rent) {
+    rentRows.push(['Sewa tanah kosong', formatRupiah(tile.rent[0])]);
+    rentRows.push(['Dengan 1 rumah joglo', formatRupiah(tile.rent[1])]);
+    rentRows.push(['Dengan 2 rumah joglo', formatRupiah(tile.rent[2])]);
+    rentRows.push(['Dengan 3 rumah joglo', formatRupiah(tile.rent[3])]);
+    rentRows.push(['Dengan Hotel (Landmark)', formatRupiah(tile.rent[5])]);
+    rentRows.push(['Nilai gadai', formatRupiah(getMortgageValue(tileIndex))]);
+  } else if (tile.type === 'transport') {
+    rentRows.push(['Sewa 1 transportasi', formatRupiah(25)]);
+    rentRows.push(['Sewa 2 transportasi', formatRupiah(50)]);
+    rentRows.push(['Sewa 3 transportasi', formatRupiah(100)]);
+    rentRows.push(['Sewa 4 transportasi', formatRupiah(200)]);
+    rentRows.push(['Nilai gadai', formatRupiah(getMortgageValue(tileIndex))]);
+  } else if (tile.type === 'utility') {
+    rentRows.push(['Punya 1 utilitas', '4x angka dadu']);
+    rentRows.push(['Punya PLN dan PDAM', '10x angka dadu']);
+    rentRows.push(['Nilai gadai', formatRupiah(getMortgageValue(tileIndex))]);
+  }
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/40 safe-hud"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#040b18]/72 p-4"
       onClick={() => {
-        if (!isActionPrompt) setInspectedTile(null);
+        if (!isForcedAction) setInspectedTile(null);
       }}
     >
       <div
-        className="chubby-card rounded-3xl max-w-xl w-full max-h-full overflow-y-auto p-3.5 grid grid-cols-12 gap-3 text-slate-800"
+        className="pm-postcard relative w-[min(420px,100%)] max-h-[calc(100dvh-32px)] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Left: Property Deed Card */}
-        <div className="col-span-5 sm:col-span-6 rounded-2xl bg-white border-2 border-slate-200 overflow-hidden flex flex-col">
-          <div className="px-3 py-2 text-white" style={{ backgroundColor: headerColor }}>
-            <div className="flex items-center justify-between gap-1">
-              <div className="text-[10px] font-extrabold uppercase opacity-90 truncate">
-                {tile.group ? GROUP_LABELS[tile.group] : tile.type.toUpperCase()}
-              </div>
-              {tileIsLandmark && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-300 text-amber-950 text-[9px] font-extrabold shrink-0">
-                  LANDMARK
-                </span>
-              )}
-            </div>
-            <div className="font-display font-bold text-base leading-tight">{tile.name}</div>
-          </div>
+        {!isForcedAction && (
+          <button
+            type="button"
+            aria-label="Tutup kartu"
+            onClick={() => setInspectedTile(null)}
+            className="absolute top-2.5 right-2.5 z-10 w-10 h-10 rounded-full bg-[#fffaf0]/92 text-[color:var(--ink)] font-extrabold text-lg leading-none grid place-items-center shadow cursor-pointer hover:bg-white"
+          >
+            ×
+          </button>
+        )}
 
-          <div className="p-2.5 text-xs font-bold space-y-1 flex-1">
-            {tile.price && (
-              <div className="flex justify-between">
-                <span className="text-slate-500">Harga Tanah</span>
-                <span className="text-slate-900">{formatRupiah(tile.price)}</span>
-              </div>
-            )}
-            {tile.rent && (
-              <>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Sewa Tanah</span>
-                  <span>{formatRupiah(tile.rent[0])}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">1 / 2 / 3 Rumah</span>
-                  <span>
-                    {tile.rent[1]}K / {tile.rent[2]}K / {tile.rent[3]}K
-                  </span>
-                </div>
-                <div className="flex justify-between text-amber-700">
-                  <span>Landmark</span>
-                  <span>{formatRupiah(tile.rent[5])}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Biaya Bangun</span>
-                  <span>{formatRupiah(tile.houseCost ?? 0)}/tingkat</span>
-                </div>
-              </>
-            )}
-            {tile.type === 'transport' && (
-              <div className="text-slate-600">
-                Sewa: 25K (1) • 50K (2) • 100K (3) • 200K (4)
-              </div>
-            )}
-            {tile.type === 'utility' && (
-              <div className="text-slate-600">
-                Sewa: 4× dadu (1 util) atau 10× dadu (2 util)
-              </div>
-            )}
-            {tile.price && (
-              <div className="flex justify-between pt-1 border-t border-slate-100">
-                <span className="text-slate-500">Nilai Gadai</span>
-                <span>{formatRupiah(getMortgageValue(tile.index))}</span>
-              </div>
-            )}
-          </div>
+        {/* Skyline Header */}
+        <div className="h-[124px] relative">
+          <CitySkylineSVG color={skylineColor} />
         </div>
 
-        {/* Right: Actions / Owner Status */}
-        <div className="col-span-7 sm:col-span-6 flex flex-col justify-between gap-2">
-          <div>
-            <div className="text-[11px] font-extrabold text-slate-500 uppercase">
-              {isBuyPrompt
-                ? 'Beli Kota (Let\'s Get Rich)'
-                : isUpgradePrompt
-                ? isLandmarkUpgrade
-                  ? 'Bangun Landmark!'
-                  : 'Upgrade Bangunan'
-                : isTakeoverPrompt
-                ? 'Ambil Alih Kota Lawan!'
-                : 'Status Kepemilikan'}
+        {/* Postcard Body */}
+        <div className="p-5 relative">
+          {owner && (
+            <div
+              className="absolute top-3.5 right-4 border-[3px] border-[var(--brick)] text-[color:var(--brick)] font-display font-extrabold px-2.5 py-0.5 rounded-md text-[0.95rem] tracking-[0.06em] opacity-85 pointer-events-none"
+              style={{ transform: 'rotate(-7deg)' }}
+            >
+              {prop?.mortgaged ? 'DIGADAI' : 'DIMILIKI'}
             </div>
+          )}
 
-            {owner ? (
-              <div className="mt-1 p-2 rounded-xl bg-white border border-slate-200 space-y-1">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-3.5 h-3.5 rounded-full shrink-0"
-                    style={{ backgroundColor: owner.color }}
-                  />
-                  <span className="font-display font-bold text-sm truncate">{owner.name}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-extrabold">
-                    {formatBuildingTier(currentHouses)}
-                  </span>
-                  {prop?.mortgaged && (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-200 text-[10px] font-extrabold">
-                      DIGADAI
-                    </span>
-                  )}
-                </div>
-                {tileIsLandmark && (
-                  <div className="text-[11px] font-extrabold text-amber-700">
-                    Kebal Ambil Alih (Landmark Permanen)
-                  </div>
-                )}
-                {!tileIsLandmark && !prop?.mortgaged && tile.type === 'property' && !isUpgradePrompt && (
-                  <div className="text-[11px] font-bold text-slate-500">
-                    Biaya Ambil Alih: {formatRupiah(getTakeoverCost(gameState, tile.index))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="mt-1 p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs">
-                {tile.price ? 'Tersedia untuk dibeli!' : tile.subtitle ?? 'Petak Spesial'}
-              </div>
-            )}
-          </div>
+          <h3 className="font-display font-extrabold text-[1.65rem] leading-[1.05] text-[color:var(--ink)] pr-24">
+            {tile.name}
+          </h3>
+          <p className="text-[color:var(--ink-soft)] text-[length:var(--text-sm)] font-semibold mt-0.5">
+            {groupLabel}
+            {prop && prop.houses > 0 ? `, ${formatBuildingTier(prop.houses)} berdiri` : ''}
+          </p>
 
-          {isBuyPrompt && currentPlayer ? (
-            <div className="flex flex-col gap-2">
-              {tile.type === 'property' && tile.houseCost && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] font-extrabold text-slate-500">
-                    <span>PILIH BANGUNAN AWAL</span>
-                    <span className="text-sky-700">
-                      {(currentPlayer.laps ?? 0) === 0
-                        ? 'Putaran 1: maks 2 Rumah'
-                        : 'Sudah lewat MULAI: maks 3 Rumah'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {[0, 1, 2, 3].map((h) => {
-                      const lockedByLap = h > maxBuyHouses;
-                      const cost = (tile.price ?? 0) + h * tile.houseCost!;
-                      const disabled =
-                        lockedByLap ||
-                        h > gameState.housesRemaining ||
-                        currentPlayer.cash < cost;
-                      const selected = selectedBuyHouses === h;
-                      return (
-                        <button
-                          key={h}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => setSelectedBuyHouses(h)}
-                          className={`py-1.5 px-1 rounded-xl border-2 text-center transition-all cursor-pointer disabled:opacity-35 ${
-                            selected
-                              ? 'bg-emerald-500 text-white border-emerald-700 shadow-sm'
-                              : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
-                          }`}
-                        >
-                          <div className="font-display font-bold text-[11px] leading-tight">
-                            {h === 0 ? 'Tanah' : `${h} Rmh`}
-                          </div>
-                          <div className={`text-[9px] font-extrabold ${selected ? 'text-emerald-50' : 'text-slate-500'}`}>
-                            {lockedByLap ? '🔒 Lap 2' : `${cost}K`}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {tile.rent && (
-                    <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
-                      Sewa aktif: {formatRupiah(tile.rent[selectedBuyHouses])}
-                    </div>
+          {tile.price && (
+            <div className="flex items-baseline justify-between mt-3.5 pb-3 border-b-2 border-dashed border-[#e3cf9f]">
+              <span className="text-[color:var(--ink-soft)] font-semibold text-[length:var(--text-body)]">
+                Harga beli
+              </span>
+              <b className="font-display font-extrabold text-[1.5rem] text-[color:var(--ink)] tabular-nums">
+                {formatRupiah(tile.price)}
+              </b>
+            </div>
+          )}
+
+          {tile.subtitle && !tile.price && (
+            <p className="mt-3 text-[length:var(--text-body)] text-[color:var(--ink-soft)] leading-relaxed">
+              {tile.subtitle}
+            </p>
+          )}
+
+          {rentRows.length > 0 && (
+            <table className="w-full border-collapse mt-3 text-[length:var(--text-sm)]">
+              <tbody>
+                {rentRows.map(([label, val]) => (
+                  <tr key={label} className="border-b border-[#efe3c8] last:border-b-0">
+                    <td className="py-1.5 text-[color:var(--ink-soft)]">{label}</td>
+                    <td className="py-1.5 text-right font-bold text-[color:var(--ink)] tabular-nums">
+                      {val}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {/* Owner / Balance line */}
+          {tile.price && (
+            <p className="mt-3 text-[length:var(--text-sm)] text-[color:var(--ink-soft)] leading-relaxed">
+              {owner ? (
+                <>
+                  Pemilik: <b className="text-[color:var(--ink)]">{owner.name}</b> (
+                  {getPawnMeta(owner.pawn).name}).
+                  {!prop?.mortgaged && (
+                    <>
+                      {' '}
+                      Sewa saat ini{' '}
+                      <b className="text-[color:var(--ink)] tabular-nums">
+                        {formatRupiah(calculateRent(gameState, tileIndex, 7))}
+                      </b>
+                      .
+                    </>
                   )}
+                  {isLandmark(prop) && ' Hotel ini kebal ambil alih.'}
+                </>
+              ) : (
+                <>
+                  Belum ada pemilik.
+                  {currentPlayer && (
+                    <>
+                      {' '}
+                      Saldo {currentPlayer.name}:{' '}
+                      <b className="text-[color:var(--ink)] tabular-nums">
+                        {formatRupiah(currentPlayer.cash)}
+                      </b>
+                      .
+                    </>
+                  )}
+                </>
+              )}
+            </p>
+          )}
+
+          {/* BUY_OR_AUCTION Controls */}
+          {isBuyMode && currentPlayer && (
+            <div className="mt-4 space-y-3">
+              {tile.type === 'property' && tile.houseCost && maxBuyHouses > 0 && (
+                <div>
+                  <div className="text-[length:var(--text-sm)] font-bold text-[color:var(--ink-soft)] mb-1.5">
+                    Sekalian bangun rumah joglo (+{formatRupiah(tile.houseCost)}/rumah)
+                  </div>
+                  <div
+                    className="flex bg-[#f3e6ca] rounded-xl p-1 gap-1"
+                    role="group"
+                    aria-label="Pilih jumlah rumah saat beli"
+                  >
+                    {Array.from({ length: maxBuyHouses + 1 }, (_, n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={clampedBuyHouses === n}
+                        onClick={() => setSelectedBuyHouses(n)}
+                        className={`pm-transition flex-1 min-h-[38px] rounded-lg text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                          clampedBuyHouses === n
+                            ? 'bg-[var(--ink)] text-[color:var(--cream)]'
+                            : 'text-[color:var(--ink-soft)] hover:text-[color:var(--ink)]'
+                        }`}
+                      >
+                        {n === 0 ? 'Tanah' : `+${n}R`}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -380,133 +420,107 @@ export function TileActionModal() {
                 type="button"
                 disabled={!canAffordBuy}
                 onClick={() =>
-                  dispatchIntent({
-                    type: 'BUY_PROPERTY',
-                    houses: tile.type === 'property' ? selectedBuyHouses : 0,
-                  })
+                  dispatchIntent(
+                    { type: 'BUY_PROPERTY', houses: clampedBuyHouses },
+                    currentPlayer.id
+                  )
                 }
-                className="chubby-btn py-2.5 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-sm border-b-4 border-emerald-700 disabled:opacity-45 cursor-pointer"
+                className="pm-cta-daun w-full rounded-xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer"
               >
-                Beli {tile.type === 'property' ? formatBuildingTier(selectedBuyHouses) : ''} •{' '}
-                {formatRupiah(buyTotalCost)}
+                {canAffordBuy
+                  ? `Beli untuk ${currentPlayer.name}, ${formatRupiah(buyTotalCost)}`
+                  : 'Saldo tidak cukup'}
               </button>
+
               <button
                 type="button"
-                onClick={() => dispatchIntent({ type: 'DECLINE_PROPERTY' })}
-                className="chubby-btn py-2 px-4 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-display font-bold text-xs border-b-4 border-slate-400 cursor-pointer"
+                onClick={() => dispatchIntent({ type: 'DECLINE_PROPERTY' }, currentPlayer.id)}
+                className="pm-transition w-full min-h-[42px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
               >
-                Lewati
+                Lewati saja
               </button>
             </div>
-          ) : isUpgradePrompt && currentPlayer ? (
-            <div className="flex flex-col gap-2">
-              {isLandmarkUpgrade ? (
-                <div className="p-2.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-xs font-bold text-amber-950 space-y-0.5">
-                  <div className="font-display text-sm font-bold text-amber-800">
-                    Siap Bangun LANDMARK!
+          )}
+
+          {/* UPGRADE_PROPERTY Controls */}
+          {isUpgradeMode && currentPlayer && (
+            <div className="mt-4 space-y-3">
+              {upgradeTargets.length > 0 && (
+                <div>
+                  <div className="text-[length:var(--text-sm)] font-bold text-[color:var(--ink-soft)] mb-1.5">
+                    Pilih tingkatan bangunan baru
                   </div>
-                  <div>Kota dengan Landmark kebal dari Ambil Alih lawan.</div>
-                  {tile.rent && (
-                    <div className="text-emerald-700">
-                      Sewa naik: {formatRupiah(tile.rent[3])} → {formatRupiah(tile.rent[5])}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-extrabold text-slate-500 uppercase">
-                    Pilih Target Upgrade
+                  <div className="flex bg-[#f3e6ca] rounded-xl p-1 gap-1">
+                    {upgradeTargets.map((target) => (
+                      <button
+                        key={target}
+                        type="button"
+                        aria-pressed={validUpgradeTarget === target}
+                        onClick={() => setSelectedUpgradeTarget(target)}
+                        className={`pm-transition flex-1 min-h-[40px] rounded-lg text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                          validUpgradeTarget === target
+                            ? 'bg-[var(--ink)] text-[color:var(--cream)]'
+                            : 'text-[color:var(--ink-soft)] hover:text-[color:var(--ink)]'
+                        }`}
+                      >
+                        {target === 5 ? 'Hotel' : `${target} Rumah`}
+                      </button>
+                    ))}
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {upgradeTargets.map((target) => {
-                      const cost = (target - currentHouses) * (tile.houseCost ?? 0);
-                      const selected = effectiveUpgradeTarget === target;
-                      return (
-                        <button
-                          key={target}
-                          type="button"
-                          onClick={() => setSelectedUpgradeTarget(target)}
-                          className={`py-1.5 px-2 rounded-xl border-2 text-center cursor-pointer ${
-                            selected
-                              ? 'bg-emerald-500 text-white border-emerald-700'
-                              : 'bg-white text-slate-700 border-slate-200'
-                          }`}
-                        >
-                          <div className="font-display font-bold text-xs">{target} Rumah</div>
-                          <div className={`text-[10px] font-extrabold ${selected ? 'text-emerald-50' : 'text-slate-500'}`}>
-                            +{cost}K
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {tile.rent && (
-                    <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
-                      Sewa naik: {formatRupiah(tile.rent[currentHouses])} →{' '}
-                      {formatRupiah(tile.rent[effectiveUpgradeTarget])}
-                    </div>
-                  )}
                 </div>
               )}
 
               <button
                 type="button"
-                disabled={upgradeTargets.length === 0}
-                onClick={() =>
-                  dispatchIntent({
-                    type: 'BUILD_HOUSE',
-                    tileIndex: tile.index,
-                    targetHouses: effectiveUpgradeTarget,
-                  })
-                }
-                className={`chubby-btn py-2.5 px-4 rounded-2xl text-white font-display font-bold text-sm border-b-4 disabled:opacity-45 cursor-pointer ${
-                  isLandmarkUpgrade
-                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-700'
-                    : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-700'
-                }`}
+                disabled={!canAffordUpgrade || validUpgradeTarget === null}
+                onClick={() => {
+                  if (validUpgradeTarget === null) return;
+                  dispatchIntent(
+                    { type: 'BUILD_HOUSE', tileIndex, targetHouses: validUpgradeTarget },
+                    currentPlayer.id
+                  );
+                }}
+                className="pm-cta-daun w-full rounded-xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer"
               >
-                {isLandmarkUpgrade
-                  ? `Bangun LANDMARK • ${formatRupiah(upgradeCost)}`
-                  : `Bangun ${effectiveUpgradeTarget} Rumah • ${formatRupiah(upgradeCost)}`}
+                {validUpgradeTarget === 5
+                  ? `Bangun Hotel, ${formatRupiah(upgradeDeltaCost)}`
+                  : `Upgrade ke ${validUpgradeTarget} Rumah, ${formatRupiah(upgradeDeltaCost)}`}
               </button>
+
               <button
                 type="button"
-                onClick={() => dispatchIntent({ type: 'SKIP_UPGRADE' })}
-                className="chubby-btn py-2 px-4 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-display font-bold text-xs border-b-4 border-slate-400 cursor-pointer"
+                onClick={() => dispatchIntent({ type: 'SKIP_UPGRADE' }, currentPlayer.id)}
+                className="pm-transition w-full min-h-[42px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
               >
-                Lewati
+                Nanti dulu
               </button>
             </div>
-          ) : isTakeoverPrompt ? (
-            <div className="flex flex-col gap-2">
-              <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-900">
-                Ambil alih <strong>{tile.name}</strong> ({formatBuildingTier(currentHouses)}) dari{' '}
-                <strong>{owner?.name}</strong>. Kunjungi lagi saat sudah 3 Rumah untuk bangun Landmark!
-              </div>
+          )}
+
+          {/* TAKEOVER_PROPERTY Controls */}
+          {isTakeoverMode && currentPlayer && (
+            <div className="mt-4 space-y-2.5">
+              <p className="text-[length:var(--text-sm)] font-semibold text-[color:var(--brick)]">
+                Kamu bisa mengambil alih kota ini dengan membayar 2x nilai bangunan.
+              </p>
               <button
                 type="button"
                 disabled={!takeoverCheck.ok}
-                onClick={() => dispatchIntent({ type: 'TAKEOVER_PROPERTY' })}
-                className="chubby-btn py-2.5 px-4 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-display font-bold text-sm border-b-4 border-rose-700 disabled:opacity-45 cursor-pointer"
+                onClick={() => dispatchIntent({ type: 'TAKEOVER_PROPERTY' }, currentPlayer.id)}
+                className="pm-cta-brick w-full rounded-xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer"
               >
-                Ambil Alih • {formatRupiah(takeoverCheck.cost)}
+                {takeoverCheck.ok
+                  ? `Ambil Alih, ${formatRupiah(takeoverCost)}`
+                  : takeoverCheck.reason ?? 'Saldo tidak cukup'}
               </button>
               <button
                 type="button"
-                onClick={() => dispatchIntent({ type: 'SKIP_TAKEOVER' })}
-                className="chubby-btn py-2 px-4 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-display font-bold text-xs border-b-4 border-slate-400 cursor-pointer"
+                onClick={() => dispatchIntent({ type: 'SKIP_TAKEOVER' }, currentPlayer.id)}
+                className="pm-transition w-full min-h-[42px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
               >
-                Lewati
+                Tidak jadi
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setInspectedTile(null)}
-              className="chubby-btn py-2.5 px-4 rounded-2xl bg-slate-700 text-white font-display font-bold text-sm border-b-4 border-slate-900 cursor-pointer"
-            >
-              Tutup
-            </button>
           )}
         </div>
       </div>

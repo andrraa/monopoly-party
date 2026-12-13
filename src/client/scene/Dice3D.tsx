@@ -70,13 +70,13 @@ function getDieFaceTexture(face: 1 | 2 | 3 | 4 | 5 | 6): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Smooth warm ivory background matching RoundedBox
-  ctx.fillStyle = '#FFFDF7';
+  // Warm ivory background matching Pasar Malam dice
+  ctx.fillStyle = '#FFFDF6';
   ctx.fillRect(0, 0, size, size);
 
   const pips = PIP_LAYOUTS[face];
   const radius = face === 1 ? 34 : 23;
-  const color = face === 1 ? '#EF4444' : '#1E293B';
+  const color = face === 1 ? '#C94C3A' : '#2A1C10';
 
   for (const [nx, ny] of pips) {
     const cx = nx * size;
@@ -178,34 +178,34 @@ function createTotalBadgeTexture(d1: number, d2: number): THREE.CanvasTexture {
   const isDoubles = d1 === d2;
   const total = d1 + d2;
 
-  ctx.fillStyle = isDoubles ? '#FEF08A' : '#FFFBEB';
+  ctx.fillStyle = isDoubles ? '#FFEDB8' : '#FFFAF0';
   ctx.fillRect(0, 0, w, h);
 
   // Inner border
-  ctx.strokeStyle = isDoubles ? '#F59E0B' : '#FBBF24';
+  ctx.strokeStyle = isDoubles ? '#F2B705' : '#D9C49A';
   ctx.lineWidth = 12;
   ctx.strokeRect(8, 8, w - 16, h - 16);
 
   // Top label
-  ctx.fillStyle = isDoubles ? '#B45309' : '#475569';
-  ctx.font = '700 28px Fredoka, Nunito, sans-serif';
+  ctx.fillStyle = isDoubles ? '#A83A2B' : '#6B5138';
+  ctx.font = '800 28px "Baloo 2", "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(isDoubles ? 'KEMBAR! ★' : 'TOTAL DADU', w / 2, 42);
+  ctx.fillText(isDoubles ? 'ANGKA KEMBAR!' : 'TOTAL DADU', w / 2, 42);
 
   // Big bold total number
-  ctx.fillStyle = '#0F172A';
-  ctx.font = '700 76px Fredoka, Nunito, sans-serif';
+  ctx.fillStyle = '#2A1C10';
+  ctx.font = '800 76px "Baloo 2", sans-serif';
   ctx.fillText(`${total}`, w / 2 - 48, 118);
 
   // Breakdown pill
-  ctx.fillStyle = '#0EA5E9';
+  ctx.fillStyle = '#10294E';
   ctx.beginPath();
   ctx.roundRect(w / 2 + 6, 86, 128, 56, 20);
   ctx.fill();
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 32px Nunito, sans-serif';
+  ctx.fillStyle = '#FFF3D6';
+  ctx.font = '800 32px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(`${d1} + ${d2}`, w / 2 + 70, 116);
 
   const texture = new THREE.CanvasTexture(canvas);

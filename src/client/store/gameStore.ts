@@ -39,6 +39,7 @@ interface GameStoreState {
   netStatus: 'disconnected' | 'connecting' | 'connected';
   errorBanner: string | null;
   cameraPreset: CameraPreset;
+  cameraResetSeq: number;
   lowQuality: boolean;
   soundMuted: boolean;
   inspectedTile: number | null;
@@ -52,6 +53,7 @@ interface GameStoreState {
   goBonusNotice: { id: number; playerName: string } | null;
 
   setCameraPreset: (preset: CameraPreset) => void;
+  resetCamera: () => void;
   toggleLowQuality: () => void;
   toggleSoundMuted: () => void;
   setInspectedTile: (tileIndex: number | null) => void;
@@ -80,9 +82,10 @@ interface GameStoreState {
 }
 
 const DEFAULT_SEATS: LobbySeatConfig[] = [
-  { id: 'p1', name: 'Kamu', pawn: 'komodo', color: PLAYER_COLORS[0], isBot: false, botDifficulty: 'pintar', connected: true },
-  { id: 'p2', name: 'Bot Ondel', pawn: 'ondel', color: PLAYER_COLORS[1], isBot: true, botDifficulty: 'pintar', connected: true },
-  { id: 'p3', name: 'Bot Bakso', pawn: 'bakso', color: PLAYER_COLORS[2], isBot: true, botDifficulty: 'santai', connected: true },
+  { id: 'p1', name: 'Rani', pawn: 'ondel', color: PLAYER_COLORS[0], isBot: false, botDifficulty: 'pintar', connected: true },
+  { id: 'p2', name: 'Bimo', pawn: 'bakso', color: PLAYER_COLORS[1], isBot: true, botDifficulty: 'pintar', connected: true },
+  { id: 'p3', name: 'Sari', pawn: 'garuda', color: PLAYER_COLORS[2], isBot: true, botDifficulty: 'santai', connected: true },
+  { id: 'p4', name: 'Dimas', pawn: 'komodo', color: PLAYER_COLORS[3], isBot: true, botDifficulty: 'pintar', connected: true },
 ];
 
 let botTimer: number | null = null;
@@ -228,6 +231,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     netStatus: 'disconnected',
     errorBanner: null,
     cameraPreset: 'diorama',
+    cameraResetSeq: 0,
     lowQuality: false,
     soundMuted: false,
     inspectedTile: null,
@@ -241,6 +245,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     goBonusNotice: null,
 
     setCameraPreset: (cameraPreset) => set({ cameraPreset }),
+    resetCamera: () => set((s) => ({ cameraPreset: 'diorama', cameraResetSeq: s.cameraResetSeq + 1 })),
     toggleLowQuality: () => set((s) => ({ lowQuality: !s.lowQuality })),
     toggleSoundMuted: () =>
       set((s) => {

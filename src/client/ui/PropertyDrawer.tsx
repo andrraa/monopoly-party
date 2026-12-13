@@ -1,4 +1,4 @@
-import { COLOR_GROUP_TILES, GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
+import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import {
   canBuildHouse,
   canMortgageProperty,
@@ -22,6 +22,8 @@ export function PropertyDrawer() {
       ? gameState.players.find((p) => p.id === localPlayerId)
       : gameState.phase === 'DEBT_RESOLUTION' && gameState.pendingDebt
       ? gameState.players.find((p) => p.id === gameState.pendingDebt!.debtorId)
+      : mode === 'solo'
+      ? gameState.players.find((p) => !p.isBot) ?? currentPlayer
       : currentPlayer;
 
   if (!actor) return null;
@@ -41,27 +43,27 @@ export function PropertyDrawer() {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 safe-hud"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#040b18]/75 p-4"
       onClick={() => setActiveDrawer('none')}
     >
       <div
-        className="chubby-card rounded-3xl max-w-3xl w-full max-h-full overflow-hidden p-3 sm:p-4 flex flex-col gap-2 text-slate-800"
+        className="pm-panel max-w-3xl w-full max-h-[88dvh] overflow-hidden p-5 flex flex-col gap-3"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-2 shrink-0">
+        <div className="flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-tight">
-              Properti {actor.name} ({ownedIndices.length})
+            <h3 className="font-display font-extrabold text-[1.4rem] text-[color:var(--cream)] leading-tight">
+              Aset {actor.name} ({ownedIndices.length})
             </h3>
-            <p className="text-[11px] sm:text-xs font-bold text-slate-500">
-              Kas: {formatRupiah(actor.cash)} • Stok Bank: {gameState.housesRemaining} Rumah |{' '}
-              {gameState.hotelsRemaining} Hotel
+            <p className="text-[length:var(--text-sm)] text-[color:var(--muted)] tabular-nums mt-0.5">
+              Saldo: <b className="text-[color:var(--kunyit)]">{formatRupiah(actor.cash)}</b> · Stok Bank:{' '}
+              {gameState.housesRemaining} Rumah, {gameState.hotelsRemaining} Hotel
             </p>
-            {activeDebt ? (
-              <div className="mt-1 flex items-center flex-wrap gap-1.5 px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-300 text-[11px] font-extrabold text-rose-800">
-                <span>
-                  Tagihan: {formatRupiah(activeDebt.amount)} ({activeDebt.reason})
-                  {!canPayDebtNow && ` • Kurang ${formatRupiah(activeDebt.amount - actor.cash)}`}
+            {activeDebt && (
+              <div className="mt-2 flex items-center flex-wrap gap-2 px-3 py-2 rounded-xl bg-[var(--brick)]/20 border border-[var(--brick)] text-[length:var(--text-sm)] text-[#ffd2cb]">
+                <span className="tabular-nums">
+                  Tagihan {formatRupiah(activeDebt.amount)} ({activeDebt.reason})
+                  {!canPayDebtNow && ` · Kurang ${formatRupiah(activeDebt.amount - actor.cash)}`}
                 </span>
                 {canPayDebtNow && (
                   <button
@@ -70,160 +72,127 @@ export function PropertyDrawer() {
                       dispatchIntent({ type: 'PAY_DEBT' }, actor.id);
                       setActiveDrawer('none');
                     }}
-                    className="chubby-btn px-2.5 py-0.5 rounded-lg bg-emerald-500 text-white font-display text-[11px] font-bold border-b-2 border-emerald-700 cursor-pointer"
+                    className="pm-cta-daun px-3 py-1 rounded-lg text-[length:var(--text-sm)] cursor-pointer"
                   >
                     Lunasi {formatRupiah(activeDebt.amount)}
                   </button>
                 )}
               </div>
-            ) : (
-              <p className="text-[11px] font-semibold text-amber-800 mt-0.5">
-                Putaran 1: maks 2 Rumah • Lewat MULAI: 3 Rumah • Kunjungi lagi di 3 Rumah → Landmark (kebal ambil alih).
-              </p>
             )}
           </div>
           <button
             type="button"
             onClick={() => setActiveDrawer('none')}
-            className="chubby-btn shrink-0 px-3 py-1.5 rounded-xl bg-slate-700 text-white font-display font-bold text-xs border-b-2 border-slate-900 cursor-pointer"
+            className="min-h-[40px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer shrink-0"
           >
-            Tutup ✕
+            Tutup
           </button>
         </div>
 
         {ownedIndices.length === 0 ? (
-          <div className="py-10 text-center text-sm font-bold text-slate-500">
-            Belum memiliki properti. Lempar dadu dan beli kota Nusantara!
+          <div className="py-10 text-center text-[length:var(--text-body)] text-[color:var(--muted)]">
+            Belum memiliki properti. Kocok dadu dan beli kota pertamamu.
           </div>
         ) : (
-          /* Keep scroll container separate from CSS grid so iOS Safari does not squash grid rows */
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y pr-1 pb-1">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-start">
-            {ownedIndices.map((idx) => {
-              const tile = getTile(idx);
-              const prop = gameState.properties[idx];
-              const isVisitingThisTile =
-                gameState.phase === 'TILE_ACTION' &&
-                gameState.pendingTileAction?.kind === 'UPGRADE_PROPERTY' &&
-                gameState.pendingTileAction.playerId === actor.id &&
-                gameState.pendingTileAction.tileIndex === idx;
-              const buildCheck = canBuildHouse(gameState, actor.id, idx);
-              const buildOk = isTurnOwner && isVisitingThisTile && buildCheck.ok;
-              const sellOk = isTurnOwner && canSellHouse(gameState, actor.id, idx).ok;
-              const mortOk = isTurnOwner && canMortgageProperty(gameState, actor.id, idx).ok;
-              const unmortCheck = canUnmortgageProperty(gameState, actor.id, idx);
-              const unmortOk = isTurnOwner && unmortCheck.ok;
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1 pb-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
+              {ownedIndices.map((idx) => {
+                const tile = getTile(idx);
+                const prop = gameState.properties[idx];
+                const swatch = tile.group
+                  ? GROUP_COLORS[tile.group]
+                  : tile.type === 'transport'
+                  ? '#33415e'
+                  : '#12907f';
 
-              const groupTiles = tile.group ? COLOR_GROUP_TILES[tile.group] : null;
-              const groupOwnedCount = groupTiles
-                ? groupTiles.filter((tIdx) => gameState.properties[tIdx]?.ownerId === actor.id).length
-                : 0;
-              const groupTotalCount = groupTiles?.length ?? 0;
-              const hasMonopoly = groupTotalCount > 0 && groupOwnedCount === groupTotalCount;
-              const buildBlockHint =
-                tile.type !== 'property'
-                  ? null
-                  : prop.houses >= 5
-                  ? 'Landmark (kebal ambil alih).'
-                  : !isTurnOwner
-                  ? 'Hanya bisa bangun saat giliranmu.'
-                  : !isVisitingThisTile
-                  ? prop.houses === 3
-                    ? 'Mendarat lagi di kota ini untuk bangun Landmark.'
-                    : 'Mendarat lagi di kota ini untuk upgrade rumah.'
-                  : !buildCheck.ok
-                  ? buildCheck.reason ?? null
-                  : null;
+                const buildCheck = isTurnOwner ? canBuildHouse(gameState, actor.id, idx) : { ok: false };
+                const sellCheck = isTurnOwner ? canSellHouse(gameState, actor.id, idx) : { ok: false };
+                const mortCheck = isTurnOwner
+                  ? canMortgageProperty(gameState, actor.id, idx)
+                  : { ok: false };
+                const unmortCheck = isTurnOwner
+                  ? canUnmortgageProperty(gameState, actor.id, idx)
+                  : { ok: false };
 
-              return (
-                <div
-                  key={idx}
-                  className="rounded-2xl bg-white border-2 border-slate-200 overflow-hidden flex flex-col"
-                >
-                  <div
-                    className="px-2.5 py-1.5 text-white flex items-center justify-between gap-1"
-                    style={{
-                      backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#475569',
-                    }}
-                  >
-                    <span className="font-display font-bold text-xs truncate">{tile.name}</span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {groupTotalCount > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-extrabold">
-                          {hasMonopoly ? 'Monopoli' : `${groupOwnedCount}/${groupTotalCount}`}
+                return (
+                  <div key={idx} className="pm-surface overflow-hidden flex flex-col">
+                    <div className="h-2.5 w-full" style={{ backgroundColor: swatch }} />
+                    <div className="p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="font-display text-[1.05rem] text-[color:var(--cream)] truncate">
+                          {tile.shortName}
+                        </b>
+                        <span className="text-[length:var(--text-sm)] font-bold text-[color:var(--kunyit)] shrink-0">
+                          {prop.mortgaged
+                            ? 'Digadai'
+                            : prop.houses === 5
+                            ? 'Hotel'
+                            : prop.houses > 0
+                            ? `${prop.houses} Rumah`
+                            : 'Tanah'}
                         </span>
-                      )}
-                      {prop.houses > 0 && (
-                        <span className="text-[10px] font-extrabold px-1 rounded bg-black/25">
-                          {prop.houses === 5 ? 'LANDMARK' : `${prop.houses}R`}
-                        </span>
-                      )}
-                      {prop.mortgaged && (
-                        <span className="px-1 rounded bg-black/35 text-[10px] font-extrabold">
-                          GADAI
-                        </span>
+                      </div>
+
+                      <div className="text-[length:var(--text-sm)] text-[color:var(--muted)] tabular-nums">
+                        Gadai +{formatRupiah(getMortgageValue(idx))}
+                        {tile.houseCost ? ` · Bangun ${formatRupiah(tile.houseCost)}` : ''}
+                      </div>
+
+                      {isTurnOwner && (
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          {tile.type === 'property' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={!buildCheck.ok}
+                                onClick={() =>
+                                  dispatchIntent({ type: 'BUILD_HOUSE', tileIndex: idx }, actor.id)
+                                }
+                                className="pm-transition min-h-[38px] rounded-lg bg-[var(--daun)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
+                              >
+                                + Bangun
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!sellCheck.ok}
+                                onClick={() =>
+                                  dispatchIntent({ type: 'SELL_HOUSE', tileIndex: idx }, actor.id)
+                                }
+                                className="pm-transition min-h-[38px] rounded-lg bg-[var(--oranye)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
+                              >
+                                Jual R
+                              </button>
+                            </>
+                          )}
+                          {!prop.mortgaged ? (
+                            <button
+                              type="button"
+                              disabled={!mortCheck.ok}
+                              onClick={() =>
+                                dispatchIntent({ type: 'MORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
+                              }
+                              className="pm-transition col-span-2 min-h-[38px] rounded-lg bg-[rgba(255,255,255,0.08)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] disabled:opacity-35 hover:border-[var(--kunyit)] cursor-pointer"
+                            >
+                              Gadai (+{formatRupiah(getMortgageValue(idx))})
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!unmortCheck.ok}
+                              onClick={() =>
+                                dispatchIntent({ type: 'UNMORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
+                              }
+                              className="pm-transition col-span-2 min-h-[38px] rounded-lg bg-[var(--biru)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
+                            >
+                              Tebus ({formatRupiah(getUnmortgageCost(idx))})
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
-
-                  <div className="p-2 flex flex-wrap gap-1.5">
-                    {buildBlockHint && (
-                      <div className="w-full text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 leading-tight">
-                        {buildBlockHint}
-                      </div>
-                    )}
-                    {tile.type === 'property' && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={!buildOk}
-                          onClick={() =>
-                            dispatchIntent({ type: 'BUILD_HOUSE', tileIndex: idx }, actor.id)
-                          }
-                          className="flex-1 min-h-[34px] py-1.5 px-2 rounded-lg bg-emerald-500 text-white text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
-                        >
-                          +Bangun ({tile.houseCost}K)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!sellOk}
-                          onClick={() =>
-                            dispatchIntent({ type: 'SELL_HOUSE', tileIndex: idx }, actor.id)
-                          }
-                          className="flex-1 min-h-[34px] py-1.5 px-2 rounded-lg bg-amber-400 text-amber-950 text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
-                        >
-                          -Jual
-                        </button>
-                      </>
-                    )}
-
-                    {!prop.mortgaged ? (
-                      <button
-                        type="button"
-                        disabled={!mortOk}
-                        onClick={() =>
-                          dispatchIntent({ type: 'MORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
-                        }
-                        className="w-full min-h-[34px] py-1.5 px-2 rounded-lg bg-slate-200 text-slate-800 text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
-                      >
-                        Gadai (+{getMortgageValue(idx)}K)
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!unmortOk}
-                        onClick={() =>
-                          dispatchIntent({ type: 'UNMORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
-                        }
-                        className="w-full min-h-[34px] py-1.5 px-2 rounded-lg bg-sky-500 text-white text-[11px] font-extrabold disabled:opacity-35 cursor-pointer"
-                      >
-                        Tebus (-{getUnmortgageCost(idx)}K)
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
             </div>
           </div>
         )}

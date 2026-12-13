@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type { GameState } from '@shared/types/game';
+import { detectWebGLSupport } from '../ui/PasarMalamArt';
+import { BoardFallback2D, WebGLErrorBoundary } from '../ui/PasarMalamFallback2D';
 import { BuildingsLayer } from './BuildingsLayer';
 import { ChubbyPawns } from './ChubbyPawns';
 import { Dice3D } from './Dice3D';
@@ -15,88 +17,108 @@ export type CameraPreset = 'diorama' | 'follow' | 'top';
 
 const DPR_HD: [number, number] = [1, 1.75];
 const DPR_LOW: [number, number] = [1, 1.15];
-const GL_HD = { antialias: true, powerPreference: 'high-performance' as const };
-const GL_LOW = { antialias: false, powerPreference: 'high-performance' as const };
-const INITIAL_CAMERA = { position: [0, 12.2, 11.4] as [number, number, number], fov: 42, near: 0.5, far: 80 };
-const BG_ARGS: [string] = ['#7DD3FC'];
-const FOG_ARGS: [string, number, number] = ['#7DD3FC', 22, 42];
-const HEMI_ARGS: [string, string, number] = ['#E0F2FE', '#FDE68A', 0.85];
-const DIORAMA_CAM_POS = new THREE.Vector3(0, 12.2, 11.4);
-const DIORAMA_TARGET_POS = new THREE.Vector3(0, 0.2, 0.2);
+const GL_HD = {
+  antialias: true,
+  powerPreference: 'high-performance' as const,
+  failIfMajorPerformanceCaveat: false,
+};
+const GL_LOW = {
+  antialias: false,
+  powerPreference: 'high-performance' as const,
+  failIfMajorPerformanceCaveat: false,
+};
+const INITIAL_CAMERA = { position: [0, 13.8, 13.6] as [number, number, number], fov: 38, near: 0.5, far: 120 };
+const BG_ARGS: [string] = ['#0b1e3a'];
+const FOG_ARGS: [string, number, number] = ['#0b1e3a', 30, 62];
+const HEMI_ARGS: [string, string, number] = ['#bfd4ff', '#2a1c10', 0.85];
+const DIORAMA_TARGET_POS = new THREE.Vector3(0, 0.35, 0);
 
-function DiceTrayAnchorProjector({
-  anchorRef,
-}: {
-  anchorRef?: React.RefObject<HTMLDivElement | null>;
-}) {
-  const projVecRef = useRef(new THREE.Vector3());
+function computeBoardFitDistance(aspect: number, preset: CameraPreset): number {
+  const safeAspect = Math.max(0.55, Math.min(aspect, 1.35));
+  const halfFovRad = (19 * Math.PI) / 180;
+  // Entire board span including outer wood rim (~13.65 units -> half ~7.35)
+  const needed = 7.45 / (Math.tan(halfFovRad) * safeAspect);
+  const base = preset === 'top' ? 20.5 : 19.8;
+  return Math.max(base, Math.min(needed, 34));
+}
 
-  useFrame(({ camera, size }) => {
-    const el = anchorRef?.current;
-    if (!el || size.width === 0 || size.height === 0) return;
-
-    projVecRef.current.set(0, 0.42, 3.12);
-    projVecRef.current.project(camera);
-
-    const rawX = (projVecRef.current.x * 0.5 + 0.5) * size.width;
-    const rawY = (-projVecRef.current.y * 0.5 + 0.5) * size.height;
-
-    const x = Math.max(92, Math.min(size.width - 104, rawX));
-    const y = Math.max(58, Math.min(size.height - 56, rawY));
-
-    el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -50%)`;
-  });
-
-  return null;
+function getPresetCameraPos(aspect: number, preset: CameraPreset): THREE.Vector3 {
+  const dist = computeBoardFitDistance(aspect, preset);
+  if (preset === 'top') {
+    const el = 1.38;
+    return new THREE.Vector3(0, Math.sin(el) * dist + 0.35, Math.cos(el) * dist);
+  }
+  const el = 0.78;
+  return new THREE.Vector3(0, Math.sin(el) * dist + 0.35, Math.cos(el) * dist);
 }
 
 function CameraRig({
   preset,
+  resetSeq,
   diceAnimating,
   pawnAnimating,
   activePawnPosRef,
 }: {
   preset: CameraPreset;
+  resetSeq: number;
   diceAnimating: boolean;
   pawnAnimating: boolean;
   activePawnPosRef: React.MutableRefObject<THREE.Vector3>;
 }) {
   const controlsRef = useRef<OrbitControlsImpl>(null);
-  const { camera } = useThree();
-  const isMountedRef = useRef(false);
+  const { camera, size } = useThree();
   const targetVecRef = useRef(new THREE.Vector3());
   const desiredCamRef = useRef(new THREE.Vector3());
+  const transitionGoalPosRef = useRef<THREE.Vector3 | null>(null);
+  const transitionGoalTargetRef = useRef<THREE.Vector3 | null>(null);
   const wasWalkingRef = useRef(false);
   const returnDelayRef = useRef(0);
   const returningToDioramaRef = useRef(false);
+  const mountedRef = useRef(false);
+
+  const aspect = size.width > 0 && size.height > 0 ? size.width / size.height : 1.25;
 
   useEffect(() => {
-    if (!isMountedRef.current) {
-      isMountedRef.current = true;
+    const goalPos = getPresetCameraPos(aspect, preset === 'follow' ? 'diorama' : preset);
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      camera.position.copy(goalPos);
       if (controlsRef.current) {
         controlsRef.current.target.copy(DIORAMA_TARGET_POS);
         controlsRef.current.update();
       }
       return;
     }
+
     returningToDioramaRef.current = false;
     returnDelayRef.current = 0;
-    if (!controlsRef.current) return;
-    if (preset === 'diorama') {
-      camera.position.copy(DIORAMA_CAM_POS);
-      controlsRef.current.target.copy(DIORAMA_TARGET_POS);
-      controlsRef.current.update();
-    } else if (preset === 'top') {
-      camera.position.set(0, 16.5, 2.2);
-      controlsRef.current.target.set(0, 0, 0);
-      controlsRef.current.update();
-    }
-  }, [preset, camera]);
+    transitionGoalPosRef.current = goalPos;
+    transitionGoalTargetRef.current = DIORAMA_TARGET_POS.clone();
+  }, [preset, resetSeq, aspect, camera]);
 
   useFrame((_, delta) => {
     if (!controlsRef.current) return;
     const dt = Math.min(delta, 0.05);
     const pawnPos = activePawnPosRef.current;
+
+    // Smooth camera preset / reset glide
+    if (transitionGoalPosRef.current && transitionGoalTargetRef.current) {
+      const k = Math.min(1, dt * 8);
+      camera.position.lerp(transitionGoalPosRef.current, k);
+      controlsRef.current.target.lerp(transitionGoalTargetRef.current, k);
+      controlsRef.current.update();
+      if (
+        camera.position.distanceTo(transitionGoalPosRef.current) < 0.06 &&
+        controlsRef.current.target.distanceTo(transitionGoalTargetRef.current) < 0.04
+      ) {
+        camera.position.copy(transitionGoalPosRef.current);
+        controlsRef.current.target.copy(transitionGoalTargetRef.current);
+        transitionGoalPosRef.current = null;
+        transitionGoalTargetRef.current = null;
+        controlsRef.current.update();
+      }
+      return;
+    }
 
     if (preset === 'diorama') {
       if (pawnAnimating) {
@@ -104,10 +126,10 @@ function CameraRig({
         returningToDioramaRef.current = false;
         returnDelayRef.current = 0;
 
-        targetVecRef.current.set(pawnPos.x * 0.82, 0.45, pawnPos.z * 0.82);
-        desiredCamRef.current.set(pawnPos.x * 0.65, 8.2, pawnPos.z * 0.65 + 6.4);
-        controlsRef.current.target.lerp(targetVecRef.current, 0.09);
-        camera.position.lerp(desiredCamRef.current, 0.075);
+        targetVecRef.current.set(pawnPos.x * 0.72, 0.45, pawnPos.z * 0.72);
+        desiredCamRef.current.set(pawnPos.x * 0.58, 9.6, pawnPos.z * 0.58 + 7.6);
+        controlsRef.current.target.lerp(targetVecRef.current, 0.08);
+        camera.position.lerp(desiredCamRef.current, 0.065);
       } else {
         if (wasWalkingRef.current) {
           wasWalkingRef.current = false;
@@ -120,13 +142,14 @@ function CameraRig({
           }
         }
         if (returningToDioramaRef.current) {
+          const homePos = getPresetCameraPos(aspect, 'diorama');
           controlsRef.current.target.lerp(DIORAMA_TARGET_POS, 0.07);
-          camera.position.lerp(DIORAMA_CAM_POS, 0.065);
+          camera.position.lerp(homePos, 0.065);
           if (
-            camera.position.distanceTo(DIORAMA_CAM_POS) < 0.08 &&
+            camera.position.distanceTo(homePos) < 0.08 &&
             controlsRef.current.target.distanceTo(DIORAMA_TARGET_POS) < 0.05
           ) {
-            camera.position.copy(DIORAMA_CAM_POS);
+            camera.position.copy(homePos);
             controlsRef.current.target.copy(DIORAMA_TARGET_POS);
             returningToDioramaRef.current = false;
           }
@@ -137,7 +160,7 @@ function CameraRig({
 
     if (preset === 'follow' && !diceAnimating) {
       targetVecRef.current.set(pawnPos.x * 0.72, 0.4, pawnPos.z * 0.72);
-      desiredCamRef.current.set(pawnPos.x * 0.68, 8.8, pawnPos.z * 0.68 + 6.6);
+      desiredCamRef.current.set(pawnPos.x * 0.68, 9.2, pawnPos.z * 0.68 + 7.2);
       controlsRef.current.target.lerp(targetVecRef.current, 0.08);
       camera.position.lerp(desiredCamRef.current, 0.06);
     }
@@ -149,11 +172,13 @@ function CameraRig({
       makeDefault
       enableDamping
       dampingFactor={0.08}
-      minDistance={6.5}
-      maxDistance={23}
-      maxPolarAngle={Math.PI / 2.25}
-      minPolarAngle={0.18}
+      minDistance={8.5}
+      maxDistance={36}
+      maxPolarAngle={Math.PI / 2.2}
+      minPolarAngle={0.14}
       onStart={() => {
+        transitionGoalPosRef.current = null;
+        transitionGoalTargetRef.current = null;
         returningToDioramaRef.current = false;
         returnDelayRef.current = 0;
       }}
@@ -164,12 +189,12 @@ function CameraRig({
 interface GameCanvasProps {
   gameState: GameState;
   cameraPreset: CameraPreset;
+  cameraResetSeq: number;
   lowQuality: boolean;
   rollSeq: number;
   rollPower: number;
   diceAnimating: boolean;
   pawnAnimating: boolean;
-  rollAnchorRef?: React.RefObject<HTMLDivElement | null>;
   onSelectTile: (tileIndex: number) => void;
   onDiceComplete?: () => void;
   onPawnAnimatingChange?: (animating: boolean) => void;
@@ -179,74 +204,97 @@ interface GameCanvasProps {
 export function GameCanvas({
   gameState,
   cameraPreset,
+  cameraResetSeq,
   lowQuality,
   rollSeq,
   rollPower,
   diceAnimating,
   pawnAnimating,
-  rollAnchorRef,
   onSelectTile,
   onDiceComplete,
   onPawnAnimatingChange,
   onPawnPassedGo,
 }: GameCanvasProps) {
   const activePawnPosRef = useRef(new THREE.Vector3(5.55, 0.2, 5.55));
+  const [webglOk] = useState(() => detectWebGLSupport());
+  const onDiceCompleteRef = useRef(onDiceComplete);
+  onDiceCompleteRef.current = onDiceComplete;
+
+  useEffect(() => {
+    if (webglOk || rollSeq === 0) return;
+    const timer = window.setTimeout(() => {
+      onDiceCompleteRef.current?.();
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [webglOk, rollSeq]);
+
+  const fallback2D = (
+    <div className="absolute inset-0 w-full h-full bg-[#0b1e3a]">
+      <BoardFallback2D gameState={gameState} onSelectTile={onSelectTile} />
+    </div>
+  );
+
+  if (!webglOk) {
+    return fallback2D;
+  }
 
   return (
     <div className="absolute inset-0 w-full h-full">
-      <Canvas
-        shadows={!lowQuality}
-        dpr={lowQuality ? DPR_LOW : DPR_HD}
-        camera={INITIAL_CAMERA}
-        gl={lowQuality ? GL_LOW : GL_HD}
-      >
-        <color attach="background" args={BG_ARGS} />
-        <fog attach="fog" args={FOG_ARGS} />
+      <WebGLErrorBoundary fallback={fallback2D}>
+        <Canvas
+          shadows={!lowQuality}
+          dpr={lowQuality ? DPR_LOW : DPR_HD}
+          camera={INITIAL_CAMERA}
+          gl={lowQuality ? GL_LOW : GL_HD}
+        >
+          <color attach="background" args={BG_ARGS} />
+          <fog attach="fog" args={FOG_ARGS} />
 
-        <hemisphereLight args={HEMI_ARGS} />
-        <directionalLight
-          position={[9, 15, 8]}
-          intensity={1.35}
-          color="#FFF7ED"
-          castShadow={!lowQuality}
-          shadow-mapSize-width={1024}
-          shadow-mapSize-height={1024}
-          shadow-camera-near={2}
-          shadow-camera-far={36}
-          shadow-camera-left={-9}
-          shadow-camera-right={9}
-          shadow-camera-top={9}
-          shadow-camera-bottom={-9}
-          shadow-bias={-0.0005}
-        />
-        <directionalLight position={[-8, 6, -8]} intensity={0.35} color="#BAE6FD" />
+          <hemisphereLight args={HEMI_ARGS} />
+          <directionalLight
+            position={[9, 16, 9]}
+            intensity={1.38}
+            color="#fff1d6"
+            castShadow={!lowQuality}
+            shadow-mapSize-width={1024}
+            shadow-mapSize-height={1024}
+            shadow-camera-near={2}
+            shadow-camera-far={45}
+            shadow-camera-left={-11}
+            shadow-camera-right={11}
+            shadow-camera-top={11}
+            shadow-camera-bottom={-11}
+            shadow-bias={-0.0006}
+          />
+          <directionalLight position={[-10, 7, -9]} intensity={0.55} color="#7fb2ff" />
 
-        <NusantaraIsland diceAnimating={diceAnimating} />
-        <IndonesiaBoard gameState={gameState} onSelectTile={onSelectTile} />
-        <BuildingsLayer gameState={gameState} />
-        <ChubbyPawns
-          gameState={gameState}
-          diceAnimating={diceAnimating}
-          activePawnPosRef={activePawnPosRef}
-          onPawnAnimatingChange={onPawnAnimatingChange}
-          onPawnPassedGo={onPawnPassedGo}
-        />
-        <Dice3D
-          lastDice={gameState.lastDice}
-          rollSeq={rollSeq}
-          rollPower={rollPower}
-          onRollComplete={onDiceComplete}
-        />
-        <EffectsLayer phase={gameState.phase} />
+          <NusantaraIsland diceAnimating={diceAnimating} />
+          <IndonesiaBoard gameState={gameState} onSelectTile={onSelectTile} />
+          <BuildingsLayer gameState={gameState} />
+          <ChubbyPawns
+            gameState={gameState}
+            diceAnimating={diceAnimating}
+            activePawnPosRef={activePawnPosRef}
+            onPawnAnimatingChange={onPawnAnimatingChange}
+            onPawnPassedGo={onPawnPassedGo}
+          />
+          <Dice3D
+            lastDice={gameState.lastDice}
+            rollSeq={rollSeq}
+            rollPower={rollPower}
+            onRollComplete={onDiceComplete}
+          />
+          <EffectsLayer phase={gameState.phase} />
 
-        <CameraRig
-          preset={cameraPreset}
-          diceAnimating={diceAnimating}
-          pawnAnimating={pawnAnimating}
-          activePawnPosRef={activePawnPosRef}
-        />
-        <DiceTrayAnchorProjector anchorRef={rollAnchorRef} />
-      </Canvas>
+          <CameraRig
+            preset={cameraPreset}
+            resetSeq={cameraResetSeq}
+            diceAnimating={diceAnimating}
+            pawnAnimating={pawnAnimating}
+            activePawnPosRef={activePawnPosRef}
+          />
+        </Canvas>
+      </WebGLErrorBoundary>
     </div>
   );
 }

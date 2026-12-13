@@ -8,186 +8,222 @@ export function DiceRollControl() {
     mode,
     gameState,
     localPlayerId,
-    activeDrawer,
-    inspectedTile,
     diceAnimating,
     pawnAnimating,
     dispatchIntent,
   } = useGameStore();
 
   const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+  const isBusyAnimating = diceAnimating || pawnAnimating;
+
   const canControlCurrent =
-    !diceAnimating &&
-    !pawnAnimating &&
+    !isBusyAnimating &&
     Boolean(currentPlayer) &&
     !currentPlayer.isBot &&
     (mode !== 'online' || (Boolean(localPlayerId) && currentPlayer.id === localPlayerId));
 
-  const visible =
-    canControlCurrent &&
-    gameState.phase === 'PRE_ROLL' &&
-    activeDrawer === 'none' &&
-    inspectedTile === null;
-
   const [isCharging, setIsCharging] = useState(false);
-  const [chargePower, setChargePower] = useState(0.15);
+  const [chargePower, setChargePower] = useState(0.5);
   const chargingRef = useRef(false);
-  const powerRef = useRef(0.15);
+  const powerRef = useRef(0.5);
   const dirRef = useRef(1);
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef(0);
   const lastTickSoundRef = useRef(0);
 
   const stopChargeLoop = () => {
-    chargingRef.current = false;
-    setIsCharging(false);
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    chargingRef.current = false;
+    setIsCharging(false);
   };
 
   useEffect(() => {
-    if (!visible) {
+    if (!canControlCurrent || gameState.phase !== 'PRE_ROLL') {
       stopChargeLoop();
     }
-    return () => stopChargeLoop();
-  }, [visible]);
+  }, [canControlCurrent, gameState.phase]);
 
-  if (!visible) return null;
+  useEffect(() => () => stopChargeLoop(), []);
 
-  const startCharging = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    if (!visible) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    audioManager.unlock();
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!canControlCurrent || gameState.phase !== 'PRE_ROLL' || chargingRef.current) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+
     chargingRef.current = true;
-    powerRef.current = 0.14;
+    powerRef.current = 0.28;
     dirRef.current = 1;
     lastFrameRef.current = performance.now();
     lastTickSoundRef.current = 0;
+    setChargePower(0.28);
     setIsCharging(true);
-    setChargePower(0.14);
+    audioManager.playChargeTick(0.28);
 
     const step = (now: number) => {
       if (!chargingRef.current) return;
       const dt = Math.min((now - lastFrameRef.current) / 1000, 0.05);
       lastFrameRef.current = now;
 
-      let next = powerRef.current + dirRef.current * dt * 1.25;
+      let next = powerRef.current + dirRef.current * dt * 1.45;
       if (next >= 1) {
         next = 1;
         dirRef.current = -1;
-      } else if (next <= 0.1) {
-        next = 0.1;
+      } else if (next <= 0.12) {
+        next = 0.12;
         dirRef.current = 1;
       }
       powerRef.current = next;
       setChargePower(next);
 
-      if (now - lastTickSoundRef.current > 120) {
+      if (now - lastTickSoundRef.current > 115) {
         lastTickSoundRef.current = now;
         audioManager.playChargeTick(next);
       }
+
       rafRef.current = requestAnimationFrame(step);
     };
+
     rafRef.current = requestAnimationFrame(step);
   };
 
-  const releaseRoll = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    if (!chargingRef.current) return;
-    const finalPower = Math.max(0.18, powerRef.current);
+  const releaseRoll = () => {
+    if (!chargingRef.current || !currentPlayer) return;
+    const finalPower = powerRef.current;
     stopChargeLoop();
-    dispatchIntent({ type: 'ROLL_DICE' }, undefined, finalPower);
+    dispatchIntent({ type: 'ROLL_DICE' }, currentPlayer.id, finalPower);
   };
 
-  const powerZoneLabel =
-    chargePower >= 0.72 ? 'KUAT!' : chargePower >= 0.4 ? 'SEDANG' : 'PELAN';
+  if (!currentPlayer) return null;
 
-  return (
-    <div
-      className="flex flex-col items-center gap-1.5 select-none pointer-events-auto"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {/* Jail status guidance so players understand doubles roll vs fine */}
-      {currentPlayer.inJail && !isCharging && (
-        <div className="px-3 py-1 rounded-full bg-rose-600/95 text-white text-[10px] sm:text-[11px] font-bold shadow-md text-center max-w-[260px]">
-          Di Penjara ({currentPlayer.jailTurns}/3) • Cari dadu KEMBAR untuk bebas, atau bayar denda
-        </div>
-      )}
+  // Busy animating dice or pawn walk
+  if (isBusyAnimating) {
+    return (
+      <button
+        type="button"
+        disabled
+        className="pm-cta-brick w-full mt-3 rounded-2xl py-3.5 text-[1.25rem] opacity-60 cursor-wait"
+      >
+        {diceAnimating ? 'DADU BERGULIR...' : 'PION BERJALAN...'}
+      </button>
+    );
+  }
 
-      {/* Power Gauge floating above the button while charging */}
-      {isCharging && (
-        <div className="chubby-card rounded-2xl px-3 py-1.5 w-48 flex flex-col gap-1 shadow-xl">
-          <div className="flex items-center justify-between text-[10px] font-extrabold">
-            <span className="text-slate-700">TAHAN &amp; LEPAS!</span>
-            <span
-              className={
-                chargePower >= 0.72
-                  ? 'text-rose-600'
-                  : chargePower >= 0.4
-                  ? 'text-amber-600'
-                  : 'text-emerald-600'
-              }
-            >
-              {powerZoneLabel} ({Math.round(chargePower * 100)}%)
-            </span>
+  // Bot or remote player turn
+  if (!canControlCurrent) {
+    return (
+      <button
+        type="button"
+        disabled
+        className="pm-surface w-full mt-3 rounded-2xl py-3.5 font-display font-bold text-[1.1rem] text-[color:var(--muted)] cursor-default"
+      >
+        Menunggu {currentPlayer.name}...
+      </button>
+    );
+  }
+
+  // Phase: PRE_ROLL
+  if (gameState.phase === 'PRE_ROLL') {
+    return (
+      <div className="mt-3 space-y-2.5">
+        {currentPlayer.inJail && (
+          <div className="pm-surface p-3 text-[length:var(--text-sm)] text-[color:var(--muted)] space-y-2">
+            <div>
+              Di sel ({currentPlayer.jailTurns}/3). Kocok angka kembar untuk bebas, atau pilih opsi di bawah.
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={currentPlayer.cash < JAIL_FINE}
+                onClick={() => dispatchIntent({ type: 'PAY_JAIL_FINE' }, currentPlayer.id)}
+                className="pm-transition min-h-[40px] flex-1 px-3 rounded-xl bg-[var(--kunyit)] text-[#3a2703] font-bold text-[length:var(--text-sm)] disabled:opacity-45 cursor-pointer"
+              >
+                Bayar {formatRupiah(JAIL_FINE)}
+              </button>
+              {currentPlayer.jailFreeCards > 0 && (
+                <button
+                  type="button"
+                  onClick={() => dispatchIntent({ type: 'USE_JAIL_CARD' }, currentPlayer.id)}
+                  className="pm-transition min-h-[40px] flex-1 px-3 rounded-xl bg-[var(--daun)] text-white font-bold text-[length:var(--text-sm)] cursor-pointer"
+                >
+                  Pakai Kartu Bebas Penjara
+                </button>
+              )}
+            </div>
           </div>
-          <div className="relative h-3 w-full rounded-full bg-slate-200 overflow-hidden border border-slate-300">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500"
-              style={{ width: `${Math.round(chargePower * 100)}%` }}
-            />
-            <div
-              className="absolute top-0 bottom-0 w-1.5 bg-white shadow border border-slate-700 rounded-full -translate-x-1/2"
-              style={{ left: `${Math.round(chargePower * 100)}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      <div className="flex items-center gap-1.5 whitespace-nowrap">
-        {currentPlayer.inJail && currentPlayer.jailFreeCards > 0 && (
-          <button
-            type="button"
-            onClick={() => dispatchIntent({ type: 'USE_JAIL_CARD' })}
-            className="chubby-btn py-2 px-2.5 rounded-xl bg-sky-500 text-white font-display font-bold text-[11px] border-b-4 border-sky-700 shadow-lg cursor-pointer"
-          >
-            Kartu Bebas
-          </button>
         )}
-        {currentPlayer.inJail && currentPlayer.cash >= JAIL_FINE && (
-          <button
-            type="button"
-            onClick={() => dispatchIntent({ type: 'PAY_JAIL_FINE' })}
-            className="chubby-btn py-2 px-2.5 rounded-xl bg-amber-400 text-amber-950 font-display font-bold text-[11px] border-b-4 border-amber-600 shadow-lg cursor-pointer"
-          >
-            Bayar {formatRupiah(JAIL_FINE)}
-          </button>
+
+        {isCharging && (
+          <div className="pm-surface px-3 py-2">
+            <div className="flex items-center justify-between text-[length:var(--text-sm)] font-bold text-[color:var(--cream)] mb-1.5">
+              <span>Tenaga lemparan</span>
+              <span className="tabular-nums text-[color:var(--kunyit)]">
+                {Math.round(chargePower * 100)}%
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-[#061124] overflow-hidden">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${Math.round(chargePower * 100)}%`,
+                  background:
+                    chargePower > 0.72
+                      ? 'var(--brick)'
+                      : chargePower > 0.42
+                      ? 'var(--kunyit)'
+                      : 'var(--daun)',
+                }}
+              />
+            </div>
+          </div>
         )}
 
         <button
           type="button"
-          onPointerDown={startCharging}
+          onPointerDown={handlePointerDown}
           onPointerUp={releaseRoll}
           onPointerCancel={stopChargeLoop}
-          className={`chubby-btn min-w-[144px] py-2.5 px-4 rounded-2xl text-white font-display font-bold text-sm border-b-4 shadow-xl cursor-pointer select-none touch-none ${
-            isCharging
-              ? 'bg-amber-500 border-amber-700 scale-95'
-              : 'bg-emerald-500 hover:bg-emerald-400 border-emerald-700'
-          }`}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              dispatchIntent({ type: 'ROLL_DICE' }, currentPlayer.id, 0.65);
+            }
+          }}
+          className="pm-cta-brick w-full rounded-2xl py-3.5 text-[1.28rem] tracking-[0.02em] select-none touch-none cursor-pointer"
         >
           {isCharging
-            ? '⚡ LEPAS DADU!'
+            ? 'LEPAS UNTUK LEMPAR'
             : currentPlayer.inJail
-            ? `🎲 CARI KEMBAR (${currentPlayer.jailTurns + 1}/3)`
-            : mode === 'pass_and_play'
-            ? `🎲 ${currentPlayer.name}: KOCOK`
-            : '🎲 TAHAN & KOCOK'}
+            ? 'KOCOK CARI KEMBAR'
+            : 'KOCOK DADU'}
         </button>
       </div>
-    </div>
+    );
+  }
+
+  // Phase: TILE_ACTION (ready to end turn when no pending tile modal/card blocks it)
+  if (gameState.phase === 'TILE_ACTION' && !gameState.pendingTileAction && !gameState.lastCard) {
+    return (
+      <button
+        type="button"
+        onClick={() => dispatchIntent({ type: 'END_TURN' }, currentPlayer.id)}
+        className="pm-cta-daun w-full mt-3 rounded-2xl py-3.5 text-[1.25rem] tracking-[0.02em] cursor-pointer"
+      >
+        AKHIRI GILIRAN
+      </button>
+    );
+  }
+
+  // Pending card / property / auction / debt / trade modal active
+  return (
+    <button
+      type="button"
+      disabled
+      className="pm-surface w-full mt-3 rounded-2xl py-3.5 font-display font-bold text-[1.05rem] text-[color:var(--kunyit)] cursor-default"
+    >
+      Selesaikan kartu yang tampil
+    </button>
   );
 }

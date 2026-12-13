@@ -1,25 +1,22 @@
-import { useEffect, useState } from 'react';
-import { PLAYER_COLORS, STARTING_CASH, formatRupiah } from '@shared/data/boardIndonesia';
-import type { BotDifficulty, LobbySeatConfig, PawnId } from '@shared/types/game';
-import { PAWN_ASSETS } from '../assets/manifest';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { GO_SALARY, PLAYER_COLORS, STARTING_CASH, formatRupiah } from '@shared/data/boardIndonesia';
+import type { LobbySeatConfig, PawnId } from '@shared/types/game';
+import { PAWN_ASSETS, getPawnMeta } from '../assets/manifest';
 import { useGameStore } from '../store/gameStore';
 import {
   apiUrl,
-  generateRandomPlayerName,
   loadSavedPlayerName,
   loadSavedPlayerPawn,
   savePlayerName,
   savePlayerPawn,
 } from '../store/netClient';
-import {
-  isFullscreen,
-  isFullscreenSupported,
-  needsIosHomeScreenFullscreen,
-  subscribeFullscreenChange,
-  toggleFullscreen,
-  tryMobileAutoFullscreen,
-} from '../utils/fullscreen';
+import { tryMobileAutoFullscreen } from '../utils/fullscreen';
 import { shareRoomLink } from '../utils/roomUrl';
+import { CharacterAvatar, FestivalLights } from './PasarMalamArt';
+
+const LobbyStage3D = lazy(() =>
+  import('../scene/LobbyStage3D').then((m) => ({ default: m.LobbyStage3D }))
+);
 
 type TabMode = 'solo' | 'pass_and_play' | 'online';
 
@@ -31,6 +28,31 @@ type InviteStatus =
   | { state: 'started' }
   | { state: 'not_found' };
 
+const DEFAULT_ROSTER: readonly { name: string; pawn: PawnId }[] = [
+  { name: 'Rani', pawn: 'ondel' },
+  { name: 'Bimo', pawn: 'bakso' },
+  { name: 'Sari', pawn: 'garuda' },
+  { name: 'Dimas', pawn: 'komodo' },
+];
+
+const MODE_NOTES: Record<TabMode, string> = {
+  solo: 'Kamu melawan bot. Bot mengambil keputusan beli dan tukar sendiri.',
+  pass_and_play: 'Satu HP bergantian dioper ke pemain yang sedang giliran.',
+  online: 'Buat ruang privat lalu bagikan tautan atau kode ruang ke teman.',
+};
+
+function createInitialRoster(): LobbySeatConfig[] {
+  return DEFAULT_ROSTER.map((entry, idx) => ({
+    id: `p${idx + 1}`,
+    name: entry.name,
+    pawn: entry.pawn,
+    color: PLAYER_COLORS[idx],
+    isBot: idx > 0,
+    botDifficulty: idx % 2 === 1 ? 'pintar' : 'santai',
+    connected: true,
+  }));
+}
+
 export function LobbyScreen() {
   const {
     mode,
@@ -40,9 +62,11 @@ export function LobbyScreen() {
     localPlayerId,
     hostPlayerId,
     netStatus,
+    soundMuted,
     errorBanner,
     clearError,
     clearInviteRoomCode,
+    toggleSoundMuted,
     startLocalGame,
     createOnlineRoom,
     joinOnlineRoom,
@@ -55,33 +79,20 @@ export function LobbyScreen() {
   } = useGameStore();
 
   const [tab, setTab] = useState<TabMode>(() => (inviteRoomCode ? 'online' : mode));
+  const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(4);
+  const [activePlayerIdx, setActivePlayerIdx] = useState(0);
+  const [roster, setRoster] = useState<LobbySeatConfig[]>(createInitialRoster);
   const [fastMode, setFastMode] = useState(false);
+
   const [onlineName, setOnlineName] = useState<string>(() => loadSavedPlayerName());
   const [onlinePawn, setOnlinePawn] = useState<PawnId>(() => loadSavedPlayerPawn() as PawnId);
   const [joinCode, setJoinCode] = useState(() => inviteRoomCode ?? '');
   const [busy, setBusy] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<InviteStatus>({ state: 'idle' });
-  const [fsActive, setFsActive] = useState(() => isFullscreen());
-  const [showSafariFsGuide, setShowSafariFsGuide] = useState(false);
-  const canFullscreen = isFullscreenSupported();
-  const isIosFsFallback = needsIosHomeScreenFullscreen();
 
-  const [seats, setSeats] = useState<LobbySeatConfig[]>(() => [
-    {
-      id: 'p1',
-      name: loadSavedPlayerName(),
-      pawn: loadSavedPlayerPawn() as PawnId,
-      color: PLAYER_COLORS[0],
-      isBot: false,
-      botDifficulty: 'pintar',
-      connected: true,
-    },
-    { id: 'p2', name: 'Bot Ondel', pawn: 'ondel', color: PLAYER_COLORS[1], isBot: true, botDifficulty: 'pintar', connected: true },
-    { id: 'p3', name: 'Bot Bakso', pawn: 'bakso', color: PLAYER_COLORS[2], isBot: true, botDifficulty: 'santai', connected: true },
-  ]);
-
-  useEffect(() => subscribeFullscreenChange(setFsActive), []);
+  const inOnlineLobby = mode === 'online' && Boolean(roomCode) && gameState.phase === 'LOBBY';
+  const isOnlineHost = Boolean(localPlayerId && localPlayerId === hostPlayerId);
 
   useEffect(() => {
     if (!inviteRoomCode || (mode === 'online' && roomCode)) {
@@ -100,10 +111,7 @@ export function LobbyScreen() {
           setInviteStatus({ state: 'not_found' });
           return;
         }
-        const data = (await res.json()) as {
-          phase?: string;
-          playerCount?: number;
-        };
+        const data = (await res.json()) as { phase?: string; playerCount?: number };
         if (cancelled) return;
         if (data.phase && data.phase !== 'LOBBY') {
           setInviteStatus({ state: 'started' });
@@ -122,674 +130,785 @@ export function LobbyScreen() {
     };
   }, [inviteRoomCode, mode, roomCode]);
 
+  const activeSeats = useMemo(
+    () =>
+      roster.slice(0, playerCount).map((seat, idx) => ({
+        ...seat,
+        color: PLAYER_COLORS[idx],
+        isBot: tab === 'solo' ? idx > 0 : false,
+      })),
+    [roster, playerCount, tab]
+  );
+
+  const safeActiveIdx = Math.min(activePlayerIdx, activeSeats.length - 1);
+  const activeSeat = activeSeats[safeActiveIdx] ?? activeSeats[0];
+
+  // Derive 3D stage state for local modes vs online mode
+  const stageInfo = useMemo(() => {
+    if (inOnlineLobby) {
+      const me = gameState.players.find((p) => p.id === localPlayerId) ?? gameState.players[0];
+      const takenColors: Partial<Record<PawnId, string>> = {};
+      for (const p of gameState.players) {
+        takenColors[p.pawn] = p.color;
+      }
+      return {
+        selectedPawn: me?.pawn ?? onlinePawn,
+        activeColor: me?.color ?? PLAYER_COLORS[0],
+        takenColors,
+        captionName: me?.name ?? onlineName,
+      };
+    }
+    if (tab === 'online') {
+      return {
+        selectedPawn: onlinePawn,
+        activeColor: PLAYER_COLORS[0],
+        takenColors: { [onlinePawn]: PLAYER_COLORS[0] } as Partial<Record<PawnId, string>>,
+        captionName: onlineName.trim() || 'Kamu',
+      };
+    }
+    const takenColors: Partial<Record<PawnId, string>> = {};
+    for (const s of activeSeats) {
+      takenColors[s.pawn] = s.color;
+    }
+    return {
+      selectedPawn: activeSeat.pawn,
+      activeColor: activeSeat.color,
+      takenColors,
+      captionName: activeSeat.name.trim() || `Pemain ${safeActiveIdx + 1}`,
+    };
+  }, [inOnlineLobby, gameState.players, localPlayerId, onlinePawn, onlineName, tab, activeSeats, activeSeat, safeActiveIdx]);
+
+  const takenByLocal = useMemo(() => {
+    const map: Partial<Record<PawnId, { idx: number; name: string; color: string }>> = {};
+    activeSeats.forEach((s, idx) => {
+      map[s.pawn] = { idx, name: s.name.trim() || `Pemain ${idx + 1}`, color: s.color };
+    });
+    return map;
+  }, [activeSeats]);
+
   const handleTabChange = (nextTab: TabMode) => {
     setTab(nextTab);
     clearError();
-    if (nextTab === 'solo') {
-      setSeats((prev) =>
-        prev.map((s, idx) =>
-          idx === 0
-            ? { ...s, isBot: false, name: s.name.startsWith('Bot') ? onlineName : s.name }
-            : { ...s, isBot: true, name: s.name.startsWith('Pemain') ? `Bot ${idx + 1}` : s.name }
-        )
-      );
-    } else if (nextTab === 'pass_and_play') {
-      setSeats((prev) =>
-        prev.map((s, idx) => ({
-          ...s,
-          isBot: false,
-          name: s.name.startsWith('Bot') ? `Pemain ${idx + 1}` : s.name,
-        }))
-      );
+  };
+
+  const handleCountChange = (count: 2 | 3 | 4) => {
+    setPlayerCount(count);
+    if (activePlayerIdx >= count) {
+      setActivePlayerIdx(count - 1);
     }
   };
 
-  const handleOnlineNameChange = (value: string) => {
-    setOnlineName(value);
-    savePlayerName(value);
+  const handleSeatNameChange = (idx: number, value: string) => {
+    setRoster((prev) => prev.map((s, i) => (i === idx ? { ...s, name: value } : s)));
   };
 
-  const handleRandomizeName = () => {
-    const next = generateRandomPlayerName();
-    setOnlineName(next);
-    savePlayerName(next);
+  const handlePickLocalPawn = (pawn: PawnId) => {
+    const taken = takenByLocal[pawn];
+    if (taken && taken.idx !== safeActiveIdx) return;
+    setRoster((prev) => prev.map((s, i) => (i === safeActiveIdx ? { ...s, pawn } : s)));
   };
 
-  const handleOnlinePawnChange = (pawn: PawnId) => {
-    setOnlinePawn(pawn);
-    savePlayerPawn(pawn);
-  };
-
-  const addLocalSeat = () => {
-    if (seats.length >= 4) return;
-    const idx = seats.length;
-    const usedPawns = new Set(seats.map((s) => s.pawn));
-    const freePawn = PAWN_ASSETS.find((p) => !usedPawns.has(p.id))?.id ?? PAWN_ASSETS[idx].id;
-    const isBot = tab === 'solo';
-    setSeats([
-      ...seats,
-      {
-        id: `p${idx + 1}`,
-        name: isBot ? `Bot ${idx + 1}` : `Pemain ${idx + 1}`,
-        pawn: freePawn,
-        color: PLAYER_COLORS[idx],
-        isBot,
-        botDifficulty: 'pintar',
-        connected: true,
-      },
-    ]);
-  };
-
-  const removeLocalSeat = (id: string) => {
-    if (seats.length <= 2) return;
-    setSeats(seats.filter((s) => s.id !== id));
-  };
-
-  const updateSeat = (id: string, patch: Partial<LobbySeatConfig>) => {
-    setSeats((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  const handleStageSelectPawn = (pawn: PawnId) => {
+    if (inOnlineLobby) {
+      const takenByOther = gameState.players.some((p) => p.pawn === pawn && p.id !== localPlayerId);
+      if (!takenByOther) {
+        updateOnlinePawn(pawn);
+        savePlayerPawn(pawn);
+      }
+      return;
+    }
+    if (tab === 'online') {
+      setOnlinePawn(pawn);
+      savePlayerPawn(pawn);
+      return;
+    }
+    handlePickLocalPawn(pawn);
   };
 
   const handleStartLocal = () => {
-    tryMobileAutoFullscreen();
-    if (seats[0]?.name.trim()) {
-      savePlayerName(seats[0].name);
-      savePlayerPawn(seats[0].pawn);
-    }
-    startLocalGame(tab === 'pass_and_play' ? 'pass_and_play' : 'solo', seats, {
+    if (tab === 'online') return;
+    const sanitized = activeSeats.map((s, idx) => ({
+      ...s,
+      name: s.name.trim() || DEFAULT_ROSTER[idx].name,
+    }));
+    void tryMobileAutoFullscreen();
+    startLocalGame(tab, sanitized, {
       fastMode,
-      maxRounds: 25,
-      turnTimerSec: fastMode ? 30 : 0,
+      maxRounds: fastMode ? 12 : 25,
+      turnTimerSec: 0,
     });
   };
 
   const handleCreateRoom = async () => {
-    tryMobileAutoFullscreen();
-    const safeName = onlineName.trim() || generateRandomPlayerName();
-    setOnlineName(safeName);
     setBusy(true);
-    await createOnlineRoom(safeName, onlinePawn, fastMode);
+    clearError();
+    const finalName = onlineName.trim() || 'Pemain 1';
+    savePlayerName(finalName);
+    savePlayerPawn(onlinePawn);
+    await createOnlineRoom(finalName, onlinePawn, fastMode);
     setBusy(false);
   };
 
   const handleJoinRoom = async () => {
-    if (!joinCode.trim()) return;
-    tryMobileAutoFullscreen();
-    const safeName = onlineName.trim() || generateRandomPlayerName();
-    setOnlineName(safeName);
+    const code = joinCode.trim().toUpperCase();
+    if (!code) return;
     setBusy(true);
-    await joinOnlineRoom(joinCode, safeName, onlinePawn);
+    clearError();
+    const finalName = onlineName.trim() || 'Pemain 2';
+    savePlayerName(finalName);
+    savePlayerPawn(onlinePawn);
+    await joinOnlineRoom(code, finalName, onlinePawn);
     setBusy(false);
   };
 
-  const showShareFeedback = (text: string) => {
-    setShareFeedback(text);
-    window.setTimeout(() => setShareFeedback(null), 2000);
-  };
-
-  const handleShareRoomLink = async () => {
+  const handleShareInvite = async () => {
     if (!roomCode) return;
     const result = await shareRoomLink(roomCode);
-    if (result === 'shared') showShareFeedback('Link dibagikan');
-    else if (result === 'copied') showShareFeedback('Link tersalin');
+    setShareFeedback(result === 'shared' ? 'Tautan dibagikan' : 'Tautan disalin');
+    window.setTimeout(() => setShareFeedback(null), 2400);
   };
 
-  const handleCopyRoomCode = async () => {
-    if (!roomCode) return;
-    try {
-      await navigator.clipboard.writeText(roomCode);
-      showShareFeedback('Kode tersalin');
-    } catch {
-      // clipboard unavailable
-    }
-  };
-
-  const isInOnlineLobby = mode === 'online' && Boolean(roomCode);
-  const isHost = Boolean(localPlayerId) && localPlayerId === hostPlayerId;
-  const isInviteFlow = Boolean(inviteRoomCode) && !isInOnlineLobby;
-  const inviteJoinDisabled =
-    busy ||
-    inviteStatus.state === 'checking' ||
-    inviteStatus.state === 'not_found' ||
-    inviteStatus.state === 'started' ||
-    inviteStatus.state === 'full';
+  const selectedMeta = getPawnMeta(stageInfo.selectedPawn);
 
   return (
-    <div className="relative w-full h-[100dvh] bg-gradient-to-br from-sky-400 via-cyan-300 to-amber-200 flex items-center justify-center safe-hud overflow-hidden">
-      {/* Decorative clouds */}
-      <div className="pointer-events-none absolute -top-10 -left-10 w-56 h-56 rounded-full bg-white/30 blur-xl" />
-      <div className="pointer-events-none absolute -bottom-12 -right-10 w-64 h-64 rounded-full bg-amber-300/35 blur-xl" />
+    <div className="relative min-h-[100dvh] w-full pb-12">
+      <div className="relative max-w-[1280px] mx-auto px-4 sm:px-5">
+        <FestivalLights />
 
-      <div className="chubby-card rounded-2xl sm:rounded-3xl w-full max-w-4xl h-full max-h-full sm:max-h-[450px] p-2.5 sm:p-4 grid grid-cols-12 gap-2 sm:gap-3 text-slate-800 overflow-hidden">
-        {/* Left Column: Branding + Mode + Rules */}
-        <div className="col-span-5 min-h-0 flex flex-col justify-between bg-amber-50/85 rounded-2xl p-2.5 sm:p-3 border-2 border-amber-200 overflow-y-auto">
-          <div>
-            <div className="flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1 flex-wrap">
-                <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white font-display text-[10px] sm:text-xs font-bold shadow">
-                  3D CHUBBY
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white font-display text-[10px] sm:text-xs font-bold shadow">
-                  NUSANTARA
-                </span>
-              </div>
-              {(canFullscreen || isIosFsFallback) && (
+        {/* Compact Single-Line Top Bar */}
+        <header className="flex items-center justify-between gap-4 py-1.5">
+          <div className="font-display font-extrabold text-[1.25rem] leading-none text-[color:var(--cream)]">
+            Monopoly <span className="text-[color:var(--kunyit)]">Party!</span>
+          </div>
+          <div className="flex items-center gap-3 text-[length:var(--text-sm)] text-[color:var(--muted)]">
+            <span className="hidden sm:inline tabular-nums">
+              Modal {formatRupiah(STARTING_CASH)} · Lewat MULAI +{formatRupiah(GO_SALARY)}
+            </span>
+            <button
+              type="button"
+              onClick={toggleSoundMuted}
+              aria-pressed={!soundMuted}
+              className="pm-chip pm-transition min-h-[40px] px-3.5 py-1.5 font-bold text-[length:var(--text-sm)] text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
+            >
+              {soundMuted ? 'Suara mati' : 'Suara aktif'}
+            </button>
+          </div>
+        </header>
+
+        {/* Centered Monumental Title */}
+        <div className="text-center pt-2 pb-1">
+          <h1
+            className="font-display font-extrabold leading-[0.95] tracking-[-0.02em] text-[color:var(--cream)]"
+            style={{
+              fontSize: 'clamp(2.5rem, 6.8vw, 5rem)',
+              textShadow: '0 4px 0 rgba(0, 0, 0, 0.28)',
+            }}
+          >
+            MONOPOLY <span className="text-[color:var(--kunyit)]">PARTY!</span>
+          </h1>
+          <span className="inline-block mt-2 font-display font-bold text-[length:var(--text-heading)] text-[#ffd9a8] tracking-[0.14em] uppercase">
+            Edisi Nusantara
+          </span>
+          <p className="mt-1.5 text-[color:var(--muted)] text-[length:var(--text-body)]">
+            Pasar malam di atas papan. Pilih karaktermu, rebut kotanya.
+          </p>
+        </div>
+
+        {/* Main 2-Column Lobby Grid */}
+        <main className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-6 lg:gap-7 mt-6 items-start">
+          {/* Left: Live Interactive 3D Pasar Malam Stage */}
+          <section aria-label="Panggung karakter 3D">
+            <Suspense
+              fallback={
+                <div className="pm-stage h-[min(540px,58dvh)] min-h-[340px] grid place-items-center text-[color:var(--muted)] font-display text-[length:var(--text-heading)]">
+                  Menyiapkan panggung 3D...
+                </div>
+              }
+            >
+              <LobbyStage3D
+                selectedPawn={stageInfo.selectedPawn}
+                activeColor={stageInfo.activeColor}
+                takenColors={stageInfo.takenColors}
+                onSelectPawn={handleStageSelectPawn}
+              />
+            </Suspense>
+            <p className="text-center text-[color:var(--muted)] text-[length:var(--text-sm)] mt-3">
+              <b className="text-[color:var(--cream)]">{stageInfo.captionName}</b> berangkat sebagai{' '}
+              <b className="text-[color:var(--cream)]">{selectedMeta.name}</b>. {selectedMeta.tagline}
+            </p>
+          </section>
+
+          {/* Right: Dark Navy Setup Panel */}
+          <section className="pm-panel p-5 sm:p-6">
+            {errorBanner && (
+              <div className="mb-4 px-4 py-3 rounded-2xl bg-[#c94c3a]/20 border border-[#c94c3a] text-[#ffe1dc] text-[length:var(--text-sm)] font-semibold flex items-center justify-between gap-3">
+                <span>{errorBanner}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (canFullscreen) void toggleFullscreen(true);
-                    else setShowSafariFsGuide(true);
-                  }}
-                  title={fsActive ? 'Keluar Layar Penuh' : 'Layar Penuh'}
-                  className="chubby-btn px-2 py-1 rounded-lg bg-white text-slate-700 border border-amber-300 text-[11px] font-extrabold cursor-pointer shrink-0"
+                  onClick={clearError}
+                  className="text-xs font-bold underline shrink-0 cursor-pointer"
                 >
-                  {fsActive ? 'Normal' : 'Fullscreen'}
+                  Tutup
                 </button>
-              )}
-            </div>
-
-            <h1 className="font-display text-xl sm:text-3xl font-bold text-slate-900 mt-1 leading-tight">
-              Monopoly Party!
-            </h1>
-            <p className="text-[11px] sm:text-xs font-bold text-slate-600 mt-0.5">
-              Aturan Let&apos;s Get Rich • 2–4 Pemain
-            </p>
-
-            {/* Mode Tabs */}
-            {!isInOnlineLobby && (
-              <div className="grid grid-cols-3 gap-1 sm:gap-1.5 mt-2 sm:mt-3">
-                {(
-                  [
-                    ['solo', 'vs Bot'],
-                    ['pass_and_play', 'Pass & Play'],
-                    ['online', 'Online'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => handleTabChange(key)}
-                    className={`chubby-btn min-h-[34px] py-1.5 sm:py-2 px-1 rounded-xl font-display text-[11px] sm:text-xs font-bold border-b-4 cursor-pointer ${
-                      tab === key
-                        ? 'bg-sky-500 text-white border-sky-700'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
               </div>
             )}
 
-            {/* Fast Mode Toggle */}
-            <label className="mt-2 sm:mt-3 flex items-center justify-between gap-2 bg-white rounded-xl p-2 sm:p-2.5 border-2 border-amber-200 cursor-pointer">
-              <div className="min-w-0">
-                <div className="font-display text-[11px] sm:text-xs font-bold text-slate-800">
-                  Fast Mode (25 Ronde)
-                </div>
-                <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 leading-tight">
-                  +2 properti acak di awal
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={isInOnlineLobby ? gameState.settings.fastMode : fastMode}
-                disabled={isInOnlineLobby && !isHost}
-                onChange={(e) => {
-                  const checked = e.target.checked;
-                  if (isInOnlineLobby) {
-                    updateOnlineSettings({
-                      fastMode: checked,
-                      maxRounds: 25,
-                      turnTimerSec: checked ? 30 : 0,
-                    });
-                  } else {
-                    setFastMode(checked);
-                  }
-                }}
-                className="w-5 h-5 shrink-0 accent-emerald-500 cursor-pointer"
-              />
-            </label>
-          </div>
-
-          {errorBanner && (
-            <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-800 text-[11px] sm:text-xs font-bold">
-              {errorBanner}
-            </div>
-          )}
-
-          <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 flex items-center justify-between pt-1.5 gap-1">
-            <span>Modal: {formatRupiah(STARTING_CASH)}</span>
-            <span>Ambil Alih &amp; Landmark</span>
-          </div>
-        </div>
-
-        {/* Right Column: Seats or Online Join/Lobby */}
-        <div className="col-span-7 min-h-0 flex flex-col justify-between bg-white/88 rounded-2xl p-2.5 sm:p-3 border-2 border-amber-200 overflow-hidden">
-          {tab === 'online' && !isInOnlineLobby ? (
-            <div className="flex flex-col justify-between h-full min-h-0 gap-2">
-              <div className="space-y-2 overflow-y-auto pr-0.5 min-h-0">
-                <div className="font-display text-sm sm:text-base font-bold text-slate-800">
-                  Main Online via Room Code
-                </div>
-                <div className="grid grid-cols-2 gap-2">
+            {inOnlineLobby ? (
+              /* ========== ONLINE WAITING ROOM ========== */
+              <div>
+                <div className="flex items-start justify-between gap-3">
                   <div>
-                    <label className="text-[10px] sm:text-[11px] font-extrabold text-slate-500 uppercase">
-                      Nama Pemain
-                    </label>
-                    <div className="flex items-center gap-1 mt-0.5">
-                      <input
-                        value={onlineName}
-                        maxLength={16}
-                        onChange={(e) => handleOnlineNameChange(e.target.value)}
-                        className="w-full min-w-0 px-2.5 py-1.5 min-h-[36px] rounded-xl border-2 border-slate-200 font-bold text-xs sm:text-sm focus:border-sky-400 outline-none bg-white"
-                        placeholder="Nama kamu"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleRandomizeName}
-                        title="Acak nama"
-                        aria-label="Acak nama"
-                        className="chubby-btn shrink-0 min-w-[36px] min-h-[36px] rounded-xl bg-amber-100 border-2 border-amber-300 text-sm cursor-pointer"
-                      >
-                        🎲
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-[10px] sm:text-[11px] font-extrabold text-slate-500 uppercase">
-                      Pion Chubby
-                    </label>
-                    <select
-                      value={onlinePawn}
-                      onChange={(e) => handleOnlinePawnChange(e.target.value as PawnId)}
-                      className="w-full mt-0.5 px-2 py-1.5 min-h-[36px] rounded-xl border-2 border-slate-200 font-bold text-xs sm:text-sm bg-white"
-                    >
-                      {PAWN_ASSETS.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {isInviteFlow ? (
-                  <div className="p-2.5 sm:p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
-                          Undangan Room
-                        </div>
-                        <div className="font-display text-base sm:text-lg font-bold tracking-widest text-slate-900">
-                          #{inviteRoomCode}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearInviteRoomCode();
-                          setJoinCode('');
-                        }}
-                        className="px-2.5 py-1 min-h-[30px] rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-bold cursor-pointer"
-                      >
-                        Room Lain
-                      </button>
-                    </div>
-
-                    <div
-                      className={`text-xs font-bold px-2.5 py-1.5 rounded-xl ${
-                        inviteStatus.state === 'ready'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : inviteStatus.state === 'checking'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {inviteStatus.state === 'checking' && 'Memeriksa status room...'}
-                      {inviteStatus.state === 'ready' &&
-                        `${inviteStatus.playerCount}/4 pemain menunggu di lobby. Siap bergabung!`}
-                      {inviteStatus.state === 'full' && 'Room ini sudah penuh (4/4 pemain).'}
-                      {inviteStatus.state === 'started' && 'Permainan di room ini sudah dimulai.'}
-                      {inviteStatus.state === 'not_found' &&
-                        'Room tidak ditemukan atau sudah berakhir.'}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={inviteJoinDisabled}
-                      onClick={handleJoinRoom}
-                      className="chubby-btn w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-sm sm:text-base border-b-4 border-emerald-700 cursor-pointer disabled:opacity-45"
-                    >
-                      {busy ? 'Bergabung...' : `Gabung ke Room #${inviteRoomCode}`}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="p-2 sm:p-2.5 rounded-2xl bg-sky-50 border-2 border-sky-200 flex flex-col justify-between gap-2">
-                      <div className="text-[11px] sm:text-xs font-bold text-sky-900 leading-snug">
-                        Buat room baru &amp; bagikan link ke temanmu
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleCreateRoom}
-                        className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-display font-bold text-xs sm:text-sm border-b-4 border-sky-700 cursor-pointer disabled:opacity-50"
-                      >
-                        {busy ? 'Membuat...' : 'Buat Room'}
-                      </button>
-                    </div>
-
-                    <div className="p-2 sm:p-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-200 flex flex-col justify-between gap-2">
-                      <input
-                        value={joinCode}
-                        maxLength={6}
-                        onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                        placeholder="KODE ROOM"
-                        className="w-full px-2 py-1.5 min-h-[36px] rounded-xl border-2 border-emerald-300 font-display font-bold text-center tracking-widest uppercase text-xs sm:text-sm bg-white"
-                      />
-                      <button
-                        type="button"
-                        disabled={busy || joinCode.trim().length < 4}
-                        onClick={handleJoinRoom}
-                        className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-xs sm:text-sm border-b-4 border-emerald-700 cursor-pointer disabled:opacity-50"
-                      >
-                        Gabung Room
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 text-center shrink-0">
-                Bisa campur pemain online &amp; Bot di dalam room yang sama!
-              </div>
-            </div>
-          ) : isInOnlineLobby ? (
-            <div className="flex flex-col justify-between h-full min-h-0 gap-2">
-              <div className="min-h-0 flex flex-col flex-1 overflow-hidden">
-                <div className="flex items-center justify-between gap-1.5 flex-wrap shrink-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={handleCopyRoomCode}
-                      title="Salin kode room"
-                      className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-amber-200 text-amber-950 font-display font-bold tracking-widest text-sm sm:text-base cursor-pointer"
-                    >
-                      #{roomCode}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleShareRoomLink}
-                      className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-sky-500 text-white border-b-2 border-sky-700 font-display font-bold text-xs cursor-pointer"
-                    >
-                      {shareFeedback ?? 'Bagikan Link'}
-                    </button>
-                    <span
-                      className={`text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
-                        netStatus === 'connected'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-amber-100 text-amber-700'
-                      }`}
-                    >
-                      {netStatus === 'connected' ? 'Terhubung' : 'Menghubungkan...'}
-                    </span>
+                    <h2 className="font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]">
+                      Ruang Online {roomCode}
+                    </h2>
+                    <p className="text-[color:var(--muted)] text-[length:var(--text-sm)] mt-0.5">
+                      {netStatus === 'connected'
+                        ? 'Terhubung ke ruang privat. Tunggu teman masuk lalu mulai.'
+                        : 'Menyambungkan ke server ruang...'}
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={leaveToLobby}
-                    className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-rose-100 text-rose-700 border border-rose-300 font-display font-bold text-xs cursor-pointer"
+                    className="pm-transition min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[var(--brick)]/20 border border-[var(--brick)]/50 text-[#ffd2cb] font-bold text-[length:var(--text-sm)] hover:bg-[var(--brick)]/35 cursor-pointer shrink-0"
                   >
                     Keluar
                   </button>
                 </div>
 
-                <div className="mt-2 overflow-y-auto overscroll-contain touch-pan-y pr-0.5 min-h-0 flex-1">
-                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2 items-start">
-                  {gameState.players.map((p) => (
-                    <div
-                      key={p.id}
-                      className={`flex items-center justify-between p-2 rounded-xl border-2 ${
-                        p.id === localPlayerId
-                          ? 'border-sky-300 bg-sky-50/70'
-                          : 'border-slate-200 bg-slate-50'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: p.color }}
-                          />
-                          <span className="font-display font-bold text-xs truncate">
-                            {p.name}
-                          </span>
-                          {p.id === localPlayerId && (
-                            <span className="px-1 rounded bg-sky-500 text-white text-[9px] font-extrabold shrink-0">
-                              KAMU
-                            </span>
-                          )}
-                          {p.id === hostPlayerId && (
-                            <span className="px-1 rounded bg-amber-300 text-amber-950 text-[9px] font-extrabold shrink-0">
-                              HOST
-                            </span>
-                          )}
-                          {p.isBot && (
-                            <span className="px-1 rounded bg-slate-200 text-[9px] font-extrabold shrink-0">
-                              BOT
-                            </span>
-                          )}
-                          {!p.isBot && !p.connected && (
-                            <span className="px-1 rounded bg-rose-200 text-rose-800 text-[9px] font-extrabold shrink-0">
-                              OFF
-                            </span>
-                          )}
-                        </div>
-                        {p.id === localPlayerId ? (
-                          <select
-                            value={p.pawn}
-                            onChange={(e) => {
-                              const nextPawn = e.target.value as PawnId;
-                              handleOnlinePawnChange(nextPawn);
-                              updateOnlinePawn(nextPawn);
-                            }}
-                            className="mt-1 text-[11px] font-bold bg-white border border-slate-300 rounded-lg px-1.5 py-1 w-full"
-                          >
-                            {PAWN_ASSETS.map((pa) => (
-                              <option key={pa.id} value={pa.id}>
-                                {pa.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <div className="text-[11px] font-bold text-slate-500 mt-0.5 truncate">
-                            {PAWN_ASSETS.find((pa) => pa.id === p.pawn)?.name}
-                          </div>
-                        )}
-                      </div>
-                      {isHost && p.id !== hostPlayerId && (
-                        <button
-                          type="button"
-                          onClick={() => removeOnlineSeat(p.id)}
-                          aria-label={`Keluarkan ${p.name}`}
-                          className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded-lg text-xs font-extrabold text-rose-600 hover:bg-rose-100 cursor-pointer shrink-0 ml-1"
-                        >
-                          ✕
-                        </button>
-                      )}
+                {/* Invite Share Bar */}
+                <div className="pm-surface mt-4 p-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[length:var(--text-sm)] text-[color:var(--muted)]">Kode ruang</div>
+                    <div className="font-display font-extrabold text-[1.45rem] tracking-[0.14em] text-[color:var(--kunyit)] tabular-nums">
+                      {roomCode}
                     </div>
-                  ))}
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleShareInvite}
+                    className="pm-transition min-h-[44px] px-4 py-2 rounded-xl bg-[var(--biru)] hover:bg-[#3579c4] text-white font-bold text-[length:var(--text-sm)] cursor-pointer"
+                  >
+                    {shareFeedback ?? 'Salin Tautan'}
+                  </button>
                 </div>
-              </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1 shrink-0">
-                {isHost && gameState.players.length < 4 ? (
-                  <button
-                    type="button"
-                    onClick={() => addOnlineBot('pintar')}
-                    className="chubby-btn min-h-[38px] py-2 px-3 rounded-xl bg-amber-400 text-amber-950 font-display font-bold text-xs border-b-4 border-amber-600 cursor-pointer"
-                  >
-                    + Tambah Bot
-                  </button>
-                ) : (
-                  <span className="text-[11px] sm:text-xs font-bold text-slate-500">
-                    {isHost ? 'Maks 4 pemain tercapai' : 'Menunggu Host memulai...'}
-                  </span>
-                )}
-
-                {isHost && (
-                  <button
-                    type="button"
-                    disabled={gameState.players.length < 2}
-                    onClick={() => {
-                      tryMobileAutoFullscreen();
-                      dispatchIntent({ type: 'START_GAME' });
-                    }}
-                    className="chubby-btn min-h-[40px] py-2 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-sm border-b-4 border-emerald-700 cursor-pointer disabled:opacity-50"
-                  >
-                    MULAI MAIN!
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col justify-between h-full min-h-0 gap-2">
-              <div className="min-h-0 flex flex-col flex-1 overflow-hidden">
-                <div className="flex items-center justify-between mb-1.5 shrink-0">
-                  <span className="font-display text-xs sm:text-sm font-bold text-slate-800">
-                    Daftar Pemain ({seats.length}/4)
-                  </span>
-                  {seats.length < 4 && (
+                {/* Online Players List */}
+                <div className="flex items-center justify-between gap-2 mt-5">
+                  <h2 className="font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]">
+                    Pemain ({gameState.players.length}/4)
+                  </h2>
+                  {isOnlineHost && gameState.players.length < 4 && (
                     <button
                       type="button"
-                      onClick={addLocalSeat}
-                      className="chubby-btn px-2.5 py-1 min-h-[32px] rounded-xl bg-amber-400 text-amber-950 font-display font-bold text-xs border-b-2 border-amber-600 cursor-pointer"
+                      onClick={() => addOnlineBot('pintar')}
+                      className="pm-transition min-h-[40px] px-3.5 py-1.5 rounded-full bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] hover:border-[var(--kunyit)] cursor-pointer"
                     >
-                      + Tambah
+                      + Tambah Bot
                     </button>
                   )}
                 </div>
 
-                <div className="overflow-y-auto overscroll-contain touch-pan-y pr-0.5 min-h-0 flex-1">
-                  <div className="grid grid-cols-2 gap-1.5 sm:gap-2 items-start">
-                  {seats.map((seat, idx) => (
-                    <div
-                      key={seat.id}
-                      className="p-2 rounded-2xl border-2 border-amber-200 bg-amber-50/60 flex flex-col gap-1.5"
-                    >
-                      <div className="flex items-center gap-1">
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ backgroundColor: seat.color }}
-                        />
-                        <input
-                          value={seat.name}
-                          maxLength={14}
-                          onChange={(e) => updateSeat(seat.id, { name: e.target.value })}
-                          className="min-w-0 flex-1 bg-white px-2 py-1 rounded-lg border border-slate-200 font-bold text-xs"
-                        />
-                        {seats.length > 2 && idx > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => removeLocalSeat(seat.id)}
-                            aria-label={`Hapus ${seat.name}`}
-                            className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded-lg text-rose-500 hover:bg-rose-100 font-bold text-xs cursor-pointer shrink-0"
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <select
-                          value={seat.pawn}
-                          onChange={(e) => updateSeat(seat.id, { pawn: e.target.value as PawnId })}
-                          className="flex-1 min-w-0 text-[11px] font-bold bg-white border border-slate-200 rounded-lg px-1.5 py-1"
+                <div className="grid gap-2.5 mt-3">
+                  {gameState.players.map((p) => {
+                    const isMe = p.id === localPlayerId;
+                    const isHostSeat = p.id === hostPlayerId;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center gap-3 rounded-2xl p-2 pr-3 border-2 ${
+                          isMe
+                            ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/10'
+                            : 'border-transparent bg-[rgba(6,17,36,0.45)]'
+                        }`}
+                      >
+                        <div
+                          className="w-13 h-13 shrink-0 rounded-[13px] bg-[var(--cream)] grid place-items-center overflow-hidden p-0.5"
+                          style={{ border: `3px solid ${p.color}` }}
                         >
-                          {PAWN_ASSETS.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-
-                        {idx > 0 && (
+                          <CharacterAvatar pawnId={p.pawn} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-[length:var(--text-body)] text-[color:var(--cream)] truncate">
+                            {p.name}
+                          </div>
+                          <div className="text-[length:var(--text-sm)] text-[color:var(--muted)] flex items-center gap-2">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                              style={{ backgroundColor: p.color }}
+                            />
+                            <span>
+                              {isHostSeat ? 'Host' : p.isBot ? 'Bot' : isMe ? 'Kamu' : 'Tamu'}
+                            </span>
+                            <span>{getPawnMeta(p.pawn).name}</span>
+                          </div>
+                        </div>
+                        {isOnlineHost && !isMe && (
                           <button
                             type="button"
-                            onClick={() => updateSeat(seat.id, { isBot: !seat.isBot })}
-                            className={`px-2 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer shrink-0 ${
-                              seat.isBot
-                                ? 'bg-indigo-500 text-white'
-                                : 'bg-emerald-500 text-white'
-                            }`}
+                            onClick={() => removeOnlineSeat(p.id)}
+                            className="min-h-[36px] px-2.5 rounded-lg bg-[var(--brick)]/20 text-[#ffd2cb] font-bold text-[length:var(--text-sm)] hover:bg-[var(--brick)]/35 cursor-pointer"
                           >
-                            {seat.isBot ? 'BOT' : 'MANUSIA'}
+                            Hapus
                           </button>
                         )}
-
-                        {seat.isBot && (
-                          <select
-                            value={seat.botDifficulty}
-                            onChange={(e) =>
-                              updateSeat(seat.id, {
-                                botDifficulty: e.target.value as BotDifficulty,
-                              })
-                            }
-                            className="text-[10px] font-extrabold bg-white border border-slate-200 rounded-lg px-1 py-1 shrink-0"
-                          >
-                            <option value="santai">Santai</option>
-                            <option value="pintar">Pintar</option>
-                            <option value="taipan">Taipan</option>
-                          </select>
-                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                </div>
+
+                {/* Change Own Character in Online Waiting Room */}
+                <div className="mt-5">
+                  <div className="text-[length:var(--text-sm)] font-bold text-[color:var(--muted)]">
+                    Ganti karaktermu
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5 mt-2.5">
+                    {PAWN_ASSETS.map((pawn) => {
+                      const owner = gameState.players.find((p) => p.pawn === pawn.id);
+                      const isMine = owner?.id === localPlayerId;
+                      const takenByOther = Boolean(owner && !isMine);
+                      return (
+                        <button
+                          key={pawn.id}
+                          type="button"
+                          disabled={takenByOther}
+                          onClick={() => {
+                            updateOnlinePawn(pawn.id);
+                            savePlayerPawn(pawn.id);
+                          }}
+                          style={{ ['--pc' as string]: owner?.color ?? PLAYER_COLORS[0] }}
+                          className={`pm-transition relative rounded-2xl border-2 px-1.5 pt-7 pb-2 text-center ${
+                            isMine
+                              ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/12'
+                              : 'border-[var(--line)] bg-[rgba(6,17,36,0.45)] hover:border-[var(--kunyit)]/65'
+                          } ${takenByOther ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'}`}
+                        >
+                          {owner && (
+                            <span
+                              className="absolute top-2 right-2 rounded-full px-2 py-0.5 text-[11px] font-bold text-white"
+                              style={{ backgroundColor: isMine ? owner.color : '#26385a' }}
+                            >
+                              {isMine ? 'Dipilih' : `Dipakai ${owner.name.slice(0, 8)}`}
+                            </span>
+                          )}
+                          <div className={`w-16 h-16 mx-auto ${takenByOther ? 'grayscale' : ''}`}>
+                            <CharacterAvatar pawnId={pawn.id} />
+                          </div>
+                          <b className="block font-display text-[length:var(--text-body)] leading-tight text-[color:var(--cream)] mt-1">
+                            {pawn.name}
+                          </b>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+
+                {/* Fast Mode Switch (Host) */}
+                {isOnlineHost && (
+                  <label className="mt-5 flex items-center justify-between gap-3 cursor-pointer">
+                    <div>
+                      <div className="font-bold text-[length:var(--text-body)] text-[color:var(--cream)]">
+                        Mode Cepat (12 ronde)
+                      </div>
+                      <div className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
+                        Cocok untuk sesi singkat bareng teman
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={gameState.settings.fastMode}
+                      onChange={(e) =>
+                        updateOnlineSettings({
+                          ...gameState.settings,
+                          fastMode: e.target.checked,
+                          maxRounds: e.target.checked ? 12 : 25,
+                        })
+                      }
+                      className="w-5 h-5 accent-[var(--kunyit)] cursor-pointer"
+                    />
+                  </label>
+                )}
+
+                {isOnlineHost ? (
+                  <button
+                    type="button"
+                    disabled={gameState.players.length < 2}
+                    onClick={() => {
+                      void tryMobileAutoFullscreen();
+                      dispatchIntent({ type: 'START_GAME' });
+                    }}
+                    className="pm-cta-gold w-full mt-5 rounded-2xl py-4 text-[1.35rem] tracking-[0.02em] disabled:opacity-50 cursor-pointer"
+                  >
+                    MULAI MAIN
+                  </button>
+                ) : (
+                  <p className="mt-5 text-center text-[length:var(--text-sm)] font-bold text-[color:var(--kunyit)]">
+                    Menunggu host memulai permainan...
+                  </p>
+                )}
               </div>
+            ) : (
+              /* ========== MAIN LOBBY SETUP ========== */
+              <div>
+                <h2 className="font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]">
+                  Main bareng siapa?
+                </h2>
 
-              <button
-                type="button"
-                onClick={handleStartLocal}
-                className="chubby-btn w-full min-h-[42px] py-2.5 sm:py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-white font-display font-bold text-base sm:text-lg border-b-4 border-emerald-700 cursor-pointer shadow-lg shrink-0"
-              >
-                MULAI MONOPOLY PARTY!
-              </button>
-            </div>
-          )}
-        </div>
+                {/* Segmented Mode Control */}
+                <div
+                  className="flex bg-[rgba(6,17,36,0.72)] border border-[var(--line)] rounded-[14px] p-1 mt-3.5"
+                  role="group"
+                  aria-label="Mode permainan"
+                >
+                  {(
+                    [
+                      ['solo', 'Lawan Bot'],
+                      ['pass_and_play', 'Satu HP Gantian'],
+                      ['online', 'Online'],
+                    ] as const
+                  ).map(([id, label]) => {
+                    const active = tab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleTabChange(id)}
+                        className={`pm-transition flex-1 min-h-[44px] rounded-[10px] px-2 py-2 font-bold text-[length:var(--text-body)] cursor-pointer ${
+                          active
+                            ? 'bg-[var(--brick)] text-white'
+                            : 'bg-transparent text-[color:var(--muted)] hover:text-[color:var(--cream)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[color:var(--muted)] text-[length:var(--text-sm)] mt-2.5 min-h-[1.25rem]">
+                  {MODE_NOTES[tab]}
+                </p>
+
+                {tab !== 'online' ? (
+                  <>
+                    {/* Player Count Row */}
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                        <h2 className="font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]">
+                          Pemain
+                        </h2>
+                        <div
+                          className="flex shrink-0 bg-[rgba(6,17,36,0.72)] border border-[var(--line)] rounded-full p-1"
+                          role="group"
+                          aria-label="Jumlah pemain"
+                        >
+                          {([2, 3, 4] as const).map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              aria-pressed={playerCount === cnt}
+                              onClick={() => handleCountChange(cnt)}
+                              className={`pm-transition min-h-[40px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
+                                playerCount === cnt
+                                  ? 'bg-[var(--cream)] text-[color:var(--ink)]'
+                                  : 'text-[color:var(--muted)] hover:text-[color:var(--cream)]'
+                              }`}
+                            >
+                              {cnt} orang
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-[color:var(--muted)] text-[length:var(--text-sm)] mt-1">
+                        Ketuk baris pemain, lalu pilih karakternya di bawah. Nama bisa diubah.
+                      </p>
+                    </div>
+
+                    {/* Editable Player Rows */}
+                    <div className="grid gap-2.5 mt-3.5">
+                      {activeSeats.map((seat, idx) => {
+                        const isSelected = idx === safeActiveIdx;
+                        const roleLabel =
+                          tab === 'solo'
+                            ? idx === 0
+                              ? 'Kamu'
+                              : 'Bot'
+                            : `Pemain ${idx + 1}`;
+                        return (
+                          <div
+                            key={seat.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setActivePlayerIdx(idx)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setActivePlayerIdx(idx);
+                              }
+                            }}
+                            className={`pm-transition flex items-center gap-3 w-full text-left rounded-2xl p-2 pr-3 border-2 cursor-pointer ${
+                              isSelected
+                                ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/10'
+                                : 'border-transparent bg-[rgba(6,17,36,0.45)] hover:border-[var(--line)]'
+                            }`}
+                          >
+                            <div
+                              className="w-14 h-14 shrink-0 rounded-[14px] bg-[var(--cream)] grid place-items-center overflow-hidden p-0.5"
+                              style={{ border: `3px solid ${seat.color}` }}
+                            >
+                              <CharacterAvatar pawnId={seat.pawn} />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={seat.name}
+                                maxLength={16}
+                                aria-label={`Nama ${roleLabel}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActivePlayerIdx(idx);
+                                }}
+                                onChange={(e) => handleSeatNameChange(idx, e.target.value)}
+                                className="w-full bg-transparent border-0 border-b-2 border-transparent focus:border-[var(--kunyit)] focus:outline-none text-[color:var(--text)] font-bold text-[length:var(--text-body)] py-0.5"
+                              />
+                              <div className="text-[color:var(--muted)] text-[length:var(--text-sm)] flex items-center gap-2 flex-wrap">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                                  style={{ backgroundColor: seat.color }}
+                                />
+                                <span>{roleLabel}</span>
+                                <span>{getPawnMeta(seat.pawn).name}</span>
+                              </div>
+                            </div>
+                            {isSelected && (
+                              <span className="text-[color:var(--kunyit)] text-[length:var(--text-sm)] font-bold whitespace-nowrap">
+                                Sedang memilih
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Visual 6-Character Picker with Anti-Duplicate */}
+                    <div className="mt-5">
+                      <h2 className="font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]">
+                        Pilih karakter untuk {activeSeat.name.trim() || `Pemain ${safeActiveIdx + 1}`}
+                      </h2>
+                      <p className="text-[color:var(--muted)] text-[length:var(--text-sm)] mt-0.5">
+                        Setiap pemain memakai karakter berbeda agar mudah dikenali di papan.
+                      </p>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-3">
+                        {PAWN_ASSETS.map((pawn) => {
+                          const owner = takenByLocal[pawn.id];
+                          const isMine = owner?.idx === safeActiveIdx;
+                          const takenByOther = Boolean(owner && !isMine);
+                          return (
+                            <button
+                              key={pawn.id}
+                              type="button"
+                              disabled={takenByOther}
+                              onClick={() => handlePickLocalPawn(pawn.id)}
+                              className={`pm-transition relative rounded-2xl border-2 px-2 pt-8 pb-2.5 text-center ${
+                                isMine
+                                  ? 'bg-[var(--kunyit)]/12'
+                                  : 'border-[var(--line)] bg-[rgba(6,17,36,0.45)] hover:border-[var(--kunyit)]/65'
+                              } ${
+                                takenByOther
+                                  ? 'opacity-60 cursor-not-allowed'
+                                  : 'cursor-pointer hover:-translate-y-0.5'
+                              }`}
+                              style={isMine ? { borderColor: activeSeat.color } : undefined}
+                            >
+                              {owner && (
+                                <span
+                                  className="absolute top-2 right-2 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                                  style={{
+                                    backgroundColor: isMine ? activeSeat.color : '#26385a',
+                                    color: isMine ? '#ffffff' : '#cdd9ee',
+                                  }}
+                                >
+                                  {isMine ? 'Dipilih' : `Dipakai ${owner.name.slice(0, 8)}`}
+                                </span>
+                              )}
+                              <div className={`w-[70px] h-[70px] mx-auto ${takenByOther ? 'grayscale' : ''}`}>
+                                <CharacterAvatar pawnId={pawn.id} />
+                              </div>
+                              <b className="block font-display text-[length:var(--text-body)] leading-tight text-[color:var(--cream)] mt-1">
+                                {pawn.name}
+                              </b>
+                              <span className="block text-[color:var(--muted)] text-[length:var(--text-sm)] mt-0.5 leading-snug">
+                                {pawn.tagline}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Compact Fast Mode Toggle */}
+                    <label className="mt-5 flex items-center justify-between gap-3 pt-4 border-t border-[var(--line)] cursor-pointer">
+                      <div>
+                        <div className="font-bold text-[length:var(--text-body)] text-[color:var(--cream)]">
+                          Mode Cepat (12 ronde)
+                        </div>
+                        <div className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
+                          Permainan selesai di ronde 12 jika belum ada yang menang
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={fastMode}
+                        onChange={(e) => setFastMode(e.target.checked)}
+                        className="w-5 h-5 accent-[var(--kunyit)] cursor-pointer"
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handleStartLocal}
+                      className="pm-cta-gold w-full mt-5 rounded-2xl py-4 text-[1.35rem] tracking-[0.02em] cursor-pointer"
+                    >
+                      MULAI MAIN
+                    </button>
+                  </>
+                ) : (
+                  /* ========== ONLINE CREATE / JOIN FORM ========== */
+                  <div className="mt-4 space-y-5">
+                    {inviteRoomCode && (
+                      <div className="pm-surface p-3.5 border-[var(--kunyit)]/50">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-display font-bold text-[color:var(--cream)]">
+                            Undangan Ruang {inviteRoomCode}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearInviteRoomCode();
+                              setJoinCode('');
+                            }}
+                            className="text-[length:var(--text-sm)] text-[color:var(--muted)] underline cursor-pointer"
+                          >
+                            Abaikan
+                          </button>
+                        </div>
+                        <p className="text-[length:var(--text-sm)] text-[color:var(--muted)] mt-1">
+                          {inviteStatus.state === 'checking' && 'Memeriksa status ruang...'}
+                          {inviteStatus.state === 'ready' &&
+                            `Ruang tersedia (${inviteStatus.playerCount}/4 pemain). Pilih karaktermu lalu gabung.`}
+                          {inviteStatus.state === 'full' && 'Ruang ini sudah penuh (4/4 pemain).'}
+                          {inviteStatus.state === 'started' && 'Permainan di ruang ini sudah dimulai.'}
+                          {inviteStatus.state === 'not_found' &&
+                            'Ruang tidak ditemukan atau sudah berakhir.'}
+                        </p>
+                      </div>
+                    )}
+
+                    <div>
+                      <label
+                        htmlFor="online-name"
+                        className="block font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]"
+                      >
+                        Nama pemainmu
+                      </label>
+                      <input
+                        id="online-name"
+                        type="text"
+                        value={onlineName}
+                        maxLength={16}
+                        onChange={(e) => {
+                          setOnlineName(e.target.value);
+                          savePlayerName(e.target.value);
+                        }}
+                        placeholder="Masukkan nama..."
+                        className="mt-2 w-full min-h-[46px] px-4 rounded-xl bg-[rgba(6,17,36,0.65)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-body)] focus:border-[var(--kunyit)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="font-display font-bold text-[length:var(--text-heading)] text-[color:var(--cream)]">
+                        Pilih karaktermu
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2.5">
+                        {PAWN_ASSETS.map((pawn) => {
+                          const isMine = onlinePawn === pawn.id;
+                          return (
+                            <button
+                              key={pawn.id}
+                              type="button"
+                              onClick={() => {
+                                setOnlinePawn(pawn.id);
+                                savePlayerPawn(pawn.id);
+                              }}
+                              className={`pm-transition relative rounded-2xl border-2 px-2 pt-7 pb-2.5 text-center cursor-pointer hover:-translate-y-0.5 ${
+                                isMine
+                                  ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/12'
+                                  : 'border-[var(--line)] bg-[rgba(6,17,36,0.45)] hover:border-[var(--kunyit)]/65'
+                              }`}
+                            >
+                              {isMine && (
+                                <span className="absolute top-2 right-2 rounded-full px-2.5 py-0.5 text-[11px] font-bold bg-[var(--brick)] text-white">
+                                  Dipilih
+                                </span>
+                              )}
+                              <div className="w-[66px] h-[66px] mx-auto">
+                                <CharacterAvatar pawnId={pawn.id} />
+                              </div>
+                              <b className="block font-display text-[length:var(--text-body)] leading-tight text-[color:var(--cream)] mt-1">
+                                {pawn.name}
+                              </b>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Join Existing Room */}
+                    <div className="pm-surface p-3.5">
+                      <label
+                        htmlFor="join-code"
+                        className="block text-[length:var(--text-sm)] font-bold text-[color:var(--muted)]"
+                      >
+                        Punya kode ruang dari teman?
+                      </label>
+                      <div className="flex gap-2 mt-2">
+                        <input
+                          id="join-code"
+                          type="text"
+                          value={joinCode}
+                          maxLength={8}
+                          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                          placeholder="Kode ruang"
+                          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-display font-bold tracking-[0.14em] uppercase focus:border-[var(--kunyit)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={busy || joinCode.trim().length < 3}
+                          onClick={() => void handleJoinRoom()}
+                          className="pm-transition min-h-[44px] px-4 rounded-xl bg-[var(--biru)] hover:bg-[#3579c4] text-white font-bold text-[length:var(--text-body)] disabled:opacity-45 cursor-pointer"
+                        >
+                          Gabung
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleCreateRoom()}
+                      className="pm-cta-gold w-full rounded-2xl py-4 text-[1.35rem] tracking-[0.02em] disabled:opacity-50 cursor-pointer"
+                    >
+                      {busy ? 'MEMBUAT RUANG...' : 'BUAT RUANG PRIVAT'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </main>
       </div>
-
-      {showSafariFsGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3"
-          onClick={() => setShowSafariFsGuide(false)}
-        >
-          <div
-            className="chubby-card rounded-3xl max-w-sm w-full p-4 space-y-2.5 text-slate-800"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="font-display text-base font-bold text-slate-900">
-              Layar Penuh di iPhone Safari
-            </div>
-            <p className="text-xs font-semibold text-slate-600 leading-relaxed">
-              Safari di iPhone membatasi tombol Fullscreen langsung di web. Untuk bermain layar penuh tanpa tab Safari:
-            </p>
-            <ol className="text-xs font-bold text-slate-800 space-y-1.5 list-decimal pl-4">
-              <li>Tap ikon <strong>Share</strong> (kotak panah ke atas) di bilah bawah Safari.</li>
-              <li>Pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.</li>
-              <li>Buka Monopoly Party dari ikon di layar utama iPhone kamu.</li>
-            </ol>
-            <button
-              type="button"
-              onClick={() => setShowSafariFsGuide(false)}
-              className="chubby-btn w-full py-2.5 rounded-xl bg-sky-500 text-white font-display font-bold text-xs border-b-4 border-sky-700 cursor-pointer"
-            >
-              Mengerti
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -9,14 +9,14 @@ export const MAX_HOUSES_POOL = 32;
 export const MAX_HOTELS_POOL = 12;
 
 export const GROUP_COLORS: Record<ColorGroup, string> = {
-  brown: '#8B5A2B',
-  lightBlue: '#5EC8F2',
-  pink: '#E85D9E',
-  orange: '#FF8C32',
-  red: '#EF4747',
-  yellow: '#F7C927',
-  green: '#2EB872',
-  darkBlue: '#2F5FD0',
+  brown: '#8a5a2b',
+  lightBlue: '#5aa9d6',
+  pink: '#e56aa0',
+  orange: '#f07d2b',
+  red: '#c94c3a',
+  yellow: '#f2b705',
+  green: '#2e9e6b',
+  darkBlue: '#27457a',
 };
 
 export const GROUP_LABELS: Record<ColorGroup, string> = {
@@ -30,7 +30,7 @@ export const GROUP_LABELS: Record<ColorGroup, string> = {
   darkBlue: 'Premium Nusantara',
 };
 
-export const PLAYER_COLORS = ['#EF4444', '#3B82F6', '#10B981', '#F59E0B'] as const;
+export const PLAYER_COLORS = ['#c94c3a', '#e8a10c', '#2e9e6b', '#2b6cb0'] as const;
 
 export const BOARD_TILES: readonly TileDef[] = [
   { index: 0, name: 'MULAI (GO)', shortName: 'MULAI', type: 'go', subtitle: `+${formatRupiah(GO_SALARY)}` },
@@ -152,7 +152,7 @@ export const BOARD_TILES: readonly TileDef[] = [
     houseCost: 100,
     rent: [16, 80, 220, 600, 800, 1000],
   },
-  { index: 20, name: 'Parkir Bebas', shortName: 'PARKIR', type: 'freeParking', subtitle: 'Zona istirahat aman (Global Rules) — tidak ada biaya atau hadiah uang.' },
+  { index: 20, name: 'Parkir Bebas', shortName: 'PARKIR', type: 'freeParking', subtitle: 'Zona istirahat aman. Tidak ada biaya atau hadiah uang.' },
   {
     index: 21,
     name: 'Ambon',
@@ -301,5 +301,5 @@ export function isOwnableTile(tile: TileDef): boolean {
 export function formatRupiah(amountInK: number): string {
   const abs = Math.abs(Math.round(amountInK));
   const formatted = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return amountInK < 0 ? `-Rp ${formatted}K` : `Rp ${formatted}K`;
+  return amountInK < 0 ? `-Rp${formatted}K` : `Rp${formatted}K`;
 }

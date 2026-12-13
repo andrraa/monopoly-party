@@ -1,12 +1,9 @@
-import { useMemo } from 'react';
-import { RoundedBox } from '@react-three/drei';
-import { BOARD_TILES, GROUP_COLORS } from '@shared/data/boardIndonesia';
+import { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { BOARD_TILES } from '@shared/data/boardIndonesia';
 import type { GameState } from '@shared/types/game';
-import {
-  BOARD_OUTER_HALF,
-  getOwnerPinPosition,
-  getTileTransform,
-} from './boardCoords';
+import { BOARD_OUTER_HALF, getTileTransform } from './boardCoords';
 import { getTileTexture } from './tileTextures';
 
 interface IndonesiaBoardProps {
@@ -14,41 +11,87 @@ interface IndonesiaBoardProps {
   onSelectTile: (tileIndex: number) => void;
 }
 
+function OwnershipFlag({
+  tileIndex,
+  color,
+  mortgaged,
+}: {
+  tileIndex: number;
+  color: string;
+  mortgaged: boolean;
+}) {
+  const flagRef = useRef<THREE.Group>(null);
+  const tf = getTileTransform(tileIndex);
+
+  const { pos, rotY } = useMemo(() => {
+    // Sit neatly near the inner-left edge of the tile so it doesn't collide with Joglo houses
+    const localX = -tf.width * 0.34;
+    const localZ = -tf.depth * 0.5 + 0.22;
+    const cos = Math.cos(tf.rotY);
+    const sin = Math.sin(tf.rotY);
+    const wx = tf.x + localX * cos + localZ * sin;
+    const wz = tf.z - localX * sin + localZ * cos;
+    return { pos: [wx, 0.2, wz] as [number, number, number], rotY: tf.rotY };
+  }, [tf]);
+
+  useFrame(({ clock }) => {
+    if (flagRef.current) {
+      flagRef.current.rotation.y = rotY + Math.sin(clock.elapsedTime * 2.4 + tileIndex) * 0.14;
+    }
+  });
+
+  return (
+    <group ref={flagRef} position={pos} rotation={[0, rotY, 0]}>
+      {/* Wooden pole */}
+      <mesh position={[0, 0.28, 0]} castShadow>
+        <cylinderGeometry args={[0.02, 0.022, 0.56, 8]} />
+        <meshStandardMaterial color="#5f3c1a" roughness={0.85} flatShading />
+      </mesh>
+      {/* Gold finial */}
+      <mesh position={[0, 0.58, 0]}>
+        <sphereGeometry args={[0.04, 10, 8]} />
+        <meshStandardMaterial color="#f2b705" roughness={0.35} metalness={0.5} />
+      </mesh>
+      {/* Player-colored cloth */}
+      <mesh position={[0.16, 0.44, 0]} castShadow>
+        <boxGeometry args={[0.31, 0.2, 0.024]} />
+        <meshStandardMaterial
+          color={mortgaged ? '#64748b' : color}
+          roughness={0.55}
+          flatShading
+        />
+      </mesh>
+    </group>
+  );
+}
+
 export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps) {
   const textures = useMemo(() => BOARD_TILES.map((t) => getTileTexture(t)), []);
+  const outerSpan = BOARD_OUTER_HALF * 2;
 
   return (
     <group>
-      {/* Chunky warm wooden frame base */}
-      <RoundedBox
-        args={[BOARD_OUTER_HALF * 2 + 0.55, 0.36, BOARD_OUTER_HALF * 2 + 0.55]}
-        radius={0.14}
-        smoothness={4}
-        position={[0, -0.08, 0]}
-        receiveShadow
-      >
-        <meshStandardMaterial color="#D99B52" roughness={0.72} metalness={0.05} />
-      </RoundedBox>
+      {/* Stacked warm Pasar Malam wooden board base */}
+      <mesh position={[0, -0.18, 0]} receiveShadow castShadow>
+        <boxGeometry args={[outerSpan + 0.9, 0.44, outerSpan + 0.9]} />
+        <meshStandardMaterial color="#5f3c1a" roughness={0.85} flatShading />
+      </mesh>
+      <mesh position={[0, 0.06, 0]} receiveShadow castShadow>
+        <boxGeometry args={[outerSpan + 0.42, 0.2, outerSpan + 0.42]} />
+        <meshStandardMaterial color="#8a5a2b" roughness={0.82} flatShading />
+      </mesh>
+      <mesh position={[0, 0.13, 0]} receiveShadow>
+        <boxGeometry args={[outerSpan + 0.18, 0.1, outerSpan + 0.18]} />
+        <meshStandardMaterial color="#a5713d" roughness={0.8} flatShading />
+      </mesh>
 
-      {/* Inner cream board rim */}
-      <RoundedBox
-        args={[BOARD_OUTER_HALF * 2 + 0.16, 0.22, BOARD_OUTER_HALF * 2 + 0.16]}
-        radius={0.08}
-        smoothness={3}
-        position={[0, 0.04, 0]}
-        receiveShadow
-      >
-        <meshStandardMaterial color="#FDE6BA" roughness={0.78} />
-      </RoundedBox>
-
-      {/* 40 Chubby Bevelled Tiles */}
+      {/* 40 Thick Cream Cardboard Tiles */}
       {BOARD_TILES.map((tile, idx) => {
         const tf = getTileTransform(idx);
         const prop = gameState.properties[idx];
         const owner = prop?.ownerId
           ? gameState.players.find((p) => p.id === prop.ownerId)
           : undefined;
-        const groupColor = tile.group ? GROUP_COLORS[tile.group] : '#FFF8EC';
 
         return (
           <group key={idx}>
@@ -61,54 +104,33 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
                 onSelectTile(idx);
               }}
             >
-              {/* Tile base */}
-              <RoundedBox
-                args={[tf.width - 0.05, 0.14, tf.depth - 0.05]}
-                radius={0.045}
-                smoothness={2}
-                castShadow
-                receiveShadow
-              >
+              {/* Thick cardboard block */}
+              <mesh receiveShadow>
+                <boxGeometry args={[tf.width - 0.04, 0.14, tf.depth - 0.04]} />
                 <meshStandardMaterial
-                  color={prop?.mortgaged ? '#CBD5E1' : '#FFF9EE'}
-                  roughness={0.7}
+                  color={prop?.mortgaged ? '#b8b0a0' : '#e8d9b0'}
+                  roughness={0.85}
                 />
-              </RoundedBox>
-
-              {/* Top printed canvas label */}
-              <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-                <planeGeometry args={[tf.width - 0.1, tf.depth - 0.1]} />
-                <meshStandardMaterial map={textures[idx]} roughness={0.75} />
               </mesh>
 
-              {/* Subtle 3D chubby color strip bar on inner edge */}
-              {tile.type === 'property' && tile.group && (
-                <RoundedBox
-                  args={[tf.width - 0.12, 0.04, 0.26]}
-                  radius={0.015}
-                  smoothness={2}
-                  position={[0, 0.065, -tf.depth * 0.5 + 0.2]}
-                >
-                  <meshStandardMaterial color={groupColor} roughness={0.45} />
-                </RoundedBox>
-              )}
+              {/* Top printed tile face */}
+              <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+                <planeGeometry args={[tf.width - 0.05, tf.depth - 0.05]} />
+                <meshStandardMaterial
+                  map={textures[idx]}
+                  color={prop?.mortgaged ? '#d6d0c4' : '#ffffff'}
+                  roughness={0.82}
+                  metalness={0.01}
+                />
+              </mesh>
             </group>
 
-            {/* Chubby owner pin marker on outer edge */}
             {owner && (
-              <group position={getOwnerPinPosition(idx)}>
-                <mesh position={[0, 0.06, 0]} castShadow>
-                  <cylinderGeometry args={[0.09, 0.11, 0.1, 12]} />
-                  <meshStandardMaterial color={owner.color} roughness={0.45} />
-                </mesh>
-                <mesh position={[0, 0.14, 0]} castShadow>
-                  <sphereGeometry args={[0.075, 12, 12]} />
-                  <meshStandardMaterial
-                    color={prop?.mortgaged ? '#64748B' : owner.color}
-                    roughness={0.4}
-                  />
-                </mesh>
-              </group>
+              <OwnershipFlag
+                tileIndex={idx}
+                color={owner.color}
+                mortgaged={Boolean(prop?.mortgaged)}
+              />
             )}
           </group>
         );

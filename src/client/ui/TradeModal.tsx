@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { formatRupiah, getTile } from '@shared/data/boardIndonesia';
+import { useState } from 'react';
+import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import { getPlayerProperties, isTileTradeable } from '@shared/engine/rules';
 import { useGameStore } from '../store/gameStore';
 
@@ -7,22 +7,13 @@ export function TradeModal() {
   const { mode, gameState, localPlayerId, activeDrawer, setActiveDrawer, dispatchIntent } =
     useGameStore();
 
-  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
   const [targetId, setTargetId] = useState<string>('');
   const [offerCash, setOfferCash] = useState(0);
   const [requestCash, setRequestCash] = useState(0);
   const [offerTiles, setOfferTiles] = useState<number[]>([]);
   const [requestTiles, setRequestTiles] = useState<number[]>([]);
 
-  useEffect(() => {
-    if (activeDrawer === 'trade') {
-      setTargetId('');
-      setOfferCash(0);
-      setRequestCash(0);
-      setOfferTiles([]);
-      setRequestTiles([]);
-    }
-  }, [activeDrawer, currentPlayer?.id]);
+  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
 
   // Incoming Trade Offer Modal
   if (gameState.phase === 'TRADE_OFFER' && gameState.pendingTrade) {
@@ -37,55 +28,72 @@ export function TradeModal() {
     if (!canRespond || !fromP || !toP) return null;
 
     return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-3">
-        <div className="chubby-card rounded-3xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-3.5 sm:p-4 grid grid-cols-12 gap-3 text-slate-800">
-          <div className="col-span-6 p-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-200">
-            <div className="font-display font-bold text-xs text-emerald-800">
-              {fromP.name} Memberikan:
-            </div>
-            <div className="text-sm font-extrabold text-emerald-700 mt-1">
-              {formatRupiah(tr.offerCash)}
-            </div>
-            <div className="text-xs font-bold text-slate-700 mt-1 space-y-0.5">
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#040b18]/75 p-4">
+        <div className="pm-panel max-w-lg w-full p-5 space-y-4">
+          <div>
+            <h3 className="font-display font-extrabold text-[1.4rem] text-[color:var(--cream)]">
+              Tawaran tukar dari {fromP.name}
+            </h3>
+            <p className="text-[length:var(--text-sm)] text-[color:var(--muted)] mt-0.5">
+              Tinjau properti dan uang yang ditawarkan sebelum menerima.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="pm-surface p-3.5 space-y-1.5">
+              <div className="text-[length:var(--text-sm)] font-bold text-[#7fd1c0]">
+                {fromP.name} memberi:
+              </div>
+              <div className="font-display font-bold text-[1.15rem] text-[color:var(--kunyit)] tabular-nums">
+                {formatRupiah(tr.offerCash)}
+              </div>
               {tr.offerTiles.map((idx) => (
-                <div key={idx}>• {getTile(idx).name}</div>
+                <div key={idx} className="text-[length:var(--text-sm)] text-[color:var(--cream)]">
+                  · {getTile(idx).name}
+                </div>
               ))}
-              {tr.offerJailCards > 0 && <div>• {tr.offerJailCards}× Kartu Bebas Penjara</div>}
+              {tr.offerJailCards > 0 && (
+                <div className="text-[length:var(--text-sm)] text-[color:var(--cream)]">
+                  · {tr.offerJailCards}x Kartu Bebas Penjara
+                </div>
+              )}
+            </div>
+
+            <div className="pm-surface p-3.5 space-y-1.5">
+              <div className="text-[length:var(--text-sm)] font-bold text-[#ffb4a6]">
+                {fromP.name} meminta:
+              </div>
+              <div className="font-display font-bold text-[1.15rem] text-[color:var(--kunyit)] tabular-nums">
+                {formatRupiah(tr.requestCash)}
+              </div>
+              {tr.requestTiles.map((idx) => (
+                <div key={idx} className="text-[length:var(--text-sm)] text-[color:var(--cream)]">
+                  · {getTile(idx).name}
+                </div>
+              ))}
+              {tr.requestJailCards > 0 && (
+                <div className="text-[length:var(--text-sm)] text-[color:var(--cream)]">
+                  · {tr.requestJailCards}x Kartu Bebas Penjara
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="col-span-6 p-2.5 rounded-2xl bg-amber-50 border-2 border-amber-200 flex flex-col justify-between">
-            <div>
-              <div className="font-display font-bold text-xs text-amber-800">
-                {fromP.name} Meminta dari {toP.name}:
-              </div>
-              <div className="text-sm font-extrabold text-amber-700 mt-1">
-                {formatRupiah(tr.requestCash)}
-              </div>
-              <div className="text-xs font-bold text-slate-700 mt-1 space-y-0.5">
-                {tr.requestTiles.map((idx) => (
-                  <div key={idx}>• {getTile(idx).name}</div>
-                ))}
-                {tr.requestJailCards > 0 && <div>• {tr.requestJailCards}× Kartu Bebas Penjara</div>}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 mt-3">
-              <button
-                type="button"
-                onClick={() => dispatchIntent({ type: 'ACCEPT_TRADE' }, toP.id)}
-                className="chubby-btn py-2 rounded-xl bg-emerald-500 text-white font-display font-bold text-xs border-b-4 border-emerald-700 cursor-pointer"
-              >
-                Terima
-              </button>
-              <button
-                type="button"
-                onClick={() => dispatchIntent({ type: 'REJECT_TRADE' }, toP.id)}
-                className="chubby-btn py-2 rounded-xl bg-rose-500 text-white font-display font-bold text-xs border-b-4 border-rose-700 cursor-pointer"
-              >
-                Tolak
-              </button>
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => dispatchIntent({ type: 'ACCEPT_TRADE' }, toP.id)}
+              className="pm-cta-daun rounded-2xl py-3 text-[1.1rem] cursor-pointer"
+            >
+              Terima
+            </button>
+            <button
+              type="button"
+              onClick={() => dispatchIntent({ type: 'REJECT_TRADE' }, toP.id)}
+              className="pm-cta-brick rounded-2xl py-3 text-[1.1rem] cursor-pointer"
+            >
+              Tolak
+            </button>
           </div>
         </div>
       </div>
@@ -138,16 +146,18 @@ export function TradeModal() {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 safe-hud"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#040b18]/75 p-4"
       onClick={() => setActiveDrawer('none')}
     >
       <div
-        className="chubby-card rounded-3xl max-w-3xl w-full max-h-full overflow-hidden p-3 sm:p-4 flex flex-col gap-2 text-slate-800"
+        className="pm-panel max-w-3xl w-full max-h-[88dvh] overflow-hidden p-5 flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <h3 className="font-display text-lg font-bold">Trade Properti</h3>
+        <div className="flex items-center justify-between gap-3 flex-wrap shrink-0">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h3 className="font-display font-extrabold text-[1.4rem] text-[color:var(--cream)]">
+              Tukar properti
+            </h3>
             {partners.length > 0 && (
               <select
                 value={selectedPartner?.id ?? ''}
@@ -155,7 +165,7 @@ export function TradeModal() {
                   setTargetId(e.target.value);
                   setRequestTiles([]);
                 }}
-                className="px-2.5 py-1 rounded-xl border-2 border-amber-300 bg-white font-bold text-xs"
+                className="min-h-[40px] px-3 rounded-xl border border-[var(--line)] bg-[rgba(6,17,36,0.72)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)]"
               >
                 {partners.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -168,104 +178,141 @@ export function TradeModal() {
           <button
             type="button"
             onClick={() => setActiveDrawer('none')}
-            className="px-3 py-1 rounded-xl bg-slate-700 text-white font-display font-bold text-xs cursor-pointer"
+            className="min-h-[40px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
           >
-            Tutup ✕
+            Tutup
           </button>
         </div>
 
         {!canInitiate ? (
-          <div className="py-8 text-center text-sm font-bold text-slate-500">
-            Trade hanya bisa diajukan oleh pemain aktif pada gilirannya (setelah beli/lelang selesai).
+          <div className="py-8 text-center text-[length:var(--text-body)] text-[color:var(--muted)]">
+            Tukar properti hanya bisa diajukan oleh pemain aktif pada gilirannya.
           </div>
         ) : (
           <>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y pr-1">
-              <div className="grid grid-cols-2 gap-3 items-start">
-              {/* Left: Your Offer */}
-              <div className="p-2.5 rounded-2xl bg-white border-2 border-emerald-200 space-y-2">
-                <div className="font-display font-bold text-xs text-emerald-700">
-                  Penawaran {currentPlayer.name}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-h-0 flex-1 overflow-y-auto">
+              {/* My Offer */}
+              <div className="pm-surface p-3.5 space-y-3">
+                <div className="font-display font-bold text-[length:var(--text-body)] text-[#7fd1c0]">
+                  Tawaran {currentPlayer.name}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold">Kas (K):</span>
+                <div>
+                  <label className="block text-[length:var(--text-sm)] text-[color:var(--muted)] mb-1">
+                    Uang tunai (maks {formatRupiah(currentPlayer.cash)})
+                  </label>
                   <input
                     type="number"
                     min={0}
                     max={currentPlayer.cash}
-                    step={10}
+                    step={50}
                     value={offerCash}
-                    onChange={(e) => setOfferCash(Math.max(0, Number(e.target.value)))}
-                    className="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs font-extrabold"
+                    onChange={(e) =>
+                      setOfferCash(Math.max(0, Math.min(currentPlayer.cash, Number(e.target.value) || 0)))
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-bold tabular-nums"
                   />
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {myTiles.map((idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => toggleTile(offerTiles, setOfferTiles, idx)}
-                      className={`px-2.5 py-2 min-h-[34px] rounded-lg text-xs font-bold border cursor-pointer ${
-                        offerTiles.includes(idx)
-                          ? 'bg-emerald-500 text-white border-emerald-700'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      {getTile(idx).shortName}
-                    </button>
-                  ))}
-                  {myTiles.length === 0 && (
-                    <span className="text-[11px] text-slate-400">Tidak ada properti bebas bangunan</span>
+                <div className="flex flex-wrap gap-2">
+                  {myTiles.length === 0 ? (
+                    <span className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
+                      Belum ada properti yang bisa ditukar.
+                    </span>
+                  ) : (
+                    myTiles.map((idx) => {
+                      const tile = getTile(idx);
+                      const active = offerTiles.includes(idx);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => toggleTile(offerTiles, setOfferTiles, idx)}
+                          className={`pm-transition flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border-2 text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                            active
+                              ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/18 text-[color:var(--cream)]'
+                              : 'border-[var(--line)] bg-[rgba(6,17,36,0.5)] text-[color:var(--muted)]'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#5aa9d6' }}
+                          />
+                          {tile.shortName}
+                        </button>
+                      );
+                    })
                   )}
                 </div>
               </div>
 
-              {/* Right: Partner Request */}
-              <div className="p-2.5 rounded-2xl bg-white border-2 border-amber-200 space-y-2">
-                <div className="font-display font-bold text-xs text-amber-700">
-                  Permintaan dari {selectedPartner?.name}
+              {/* Partner Request */}
+              <div className="pm-surface p-3.5 space-y-3">
+                <div className="font-display font-bold text-[length:var(--text-body)] text-[color:var(--kunyit)]">
+                  Permintaan dari {selectedPartner?.name ?? 'Lawan'}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold">Kas (K):</span>
+                <div>
+                  <label className="block text-[length:var(--text-sm)] text-[color:var(--muted)] mb-1">
+                    Uang tunai (maks {formatRupiah(selectedPartner?.cash ?? 0)})
+                  </label>
                   <input
                     type="number"
                     min={0}
                     max={selectedPartner?.cash ?? 0}
-                    step={10}
+                    step={50}
                     value={requestCash}
-                    onChange={(e) => setRequestCash(Math.max(0, Number(e.target.value)))}
-                    className="w-24 px-2 py-1 rounded-lg border border-slate-300 text-xs font-extrabold"
+                    onChange={(e) =>
+                      setRequestCash(
+                        Math.max(0, Math.min(selectedPartner?.cash ?? 0, Number(e.target.value) || 0))
+                      )
+                    }
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-bold tabular-nums"
                   />
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {partnerTiles.map((idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => toggleTile(requestTiles, setRequestTiles, idx)}
-                      className={`px-2.5 py-2 min-h-[34px] rounded-lg text-xs font-bold border cursor-pointer ${
-                        requestTiles.includes(idx)
-                          ? 'bg-amber-500 text-white border-amber-700'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
-                    >
-                      {getTile(idx).shortName}
-                    </button>
-                  ))}
-                  {partnerTiles.length === 0 && (
-                    <span className="text-[11px] text-slate-400">Tidak ada properti bebas bangunan</span>
+                <div className="flex flex-wrap gap-2">
+                  {partnerTiles.length === 0 ? (
+                    <span className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
+                      Lawan belum punya properti yang bisa ditukar.
+                    </span>
+                  ) : (
+                    partnerTiles.map((idx) => {
+                      const tile = getTile(idx);
+                      const active = requestTiles.includes(idx);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => toggleTile(requestTiles, setRequestTiles, idx)}
+                          className={`pm-transition flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border-2 text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                            active
+                              ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/18 text-[color:var(--cream)]'
+                              : 'border-[var(--line)] bg-[rgba(6,17,36,0.5)] text-[color:var(--muted)]'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#5aa9d6' }}
+                          />
+                          {tile.shortName}
+                        </button>
+                      );
+                    })
                   )}
                 </div>
               </div>
             </div>
-            </div>
 
             <button
               type="button"
+              disabled={
+                !selectedPartner ||
+                (offerCash === 0 &&
+                  requestCash === 0 &&
+                  offerTiles.length === 0 &&
+                  requestTiles.length === 0)
+              }
               onClick={handleSubmit}
-              className="chubby-btn py-2.5 px-5 rounded-2xl bg-emerald-500 text-white font-display font-bold text-sm border-b-4 border-emerald-700 cursor-pointer"
+              className="pm-cta-gold w-full rounded-2xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer shrink-0"
             >
-              Kirim Penawaran Trade
+              Kirim Tawaran Tukar
             </button>
           </>
         )}
