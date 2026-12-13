@@ -1,18 +1,21 @@
 import type { CardDef } from '../types/game';
+import { GO_SALARY, formatRupiah } from './boardIndonesia';
+
+const GO_SALARY_TEXT = formatRupiah(GO_SALARY);
 
 export const CHANCE_CARDS: readonly CardDef[] = [
   {
     id: 'ch_go',
     deck: 'chance',
     title: 'Maju ke MULAI',
-    description: 'Langsung meluncur ke petak MULAI dan ambil gaji Rp 200K!',
+    description: `Langsung meluncur ke petak MULAI dan ambil gaji ${GO_SALARY_TEXT}!`,
     effect: { kind: 'MOVE_TO', tileIndex: 0, collectGo: true },
   },
   {
     id: 'ch_raja_ampat',
     deck: 'chance',
     title: 'Liburan ke Raja Ampat',
-    description: 'Maju ke Raja Ampat. Jika melewati MULAI, terima Rp 200K.',
+    description: `Maju ke Raja Ampat. Jika melewati MULAI, terima ${GO_SALARY_TEXT}.`,
     effect: { kind: 'MOVE_TO', tileIndex: 24, collectGo: true },
   },
   {
@@ -26,7 +29,7 @@ export const CHANCE_CARDS: readonly CardDef[] = [
     id: 'ch_pontianak',
     deck: 'chance',
     title: 'Menuju Khatulistiwa',
-    description: 'Maju ke Pontianak. Jika melewati MULAI, terima Rp 200K.',
+    description: `Maju ke Pontianak. Jika melewati MULAI, terima ${GO_SALARY_TEXT}.`,
     effect: { kind: 'MOVE_TO', tileIndex: 11, collectGo: true },
   },
   {
@@ -75,7 +78,7 @@ export const CHANCE_CARDS: readonly CardDef[] = [
     id: 'ch_go_to_jail',
     deck: 'chance',
     title: 'Operasi Ketertiban!',
-    description: 'Langsung masuk Penjara! Jangan lewati MULAI dan tidak dapat Rp 200K.',
+    description: `Langsung masuk Penjara! Jangan lewati MULAI dan tidak dapat ${GO_SALARY_TEXT}.`,
     effect: { kind: 'GO_TO_JAIL' },
   },
   {
@@ -96,7 +99,7 @@ export const CHANCE_CARDS: readonly CardDef[] = [
     id: 'ch_gambir',
     deck: 'chance',
     title: 'Kereta Pagi ke Gambir',
-    description: 'Maju ke Stasiun Gambir. Jika melewati MULAI, terima Rp 200K.',
+    description: `Maju ke Stasiun Gambir. Jika melewati MULAI, terima ${GO_SALARY_TEXT}.`,
     effect: { kind: 'MOVE_TO', tileIndex: 5, collectGo: true },
   },
   {
@@ -120,7 +123,7 @@ export const COMMUNITY_CARDS: readonly CardDef[] = [
     id: 'cc_go',
     deck: 'community',
     title: 'Maju ke MULAI',
-    description: 'Maju ke petak MULAI dan ambil Rp 200K!',
+    description: `Maju ke petak MULAI dan ambil ${GO_SALARY_TEXT}!`,
     effect: { kind: 'MOVE_TO', tileIndex: 0, collectGo: true },
   },
   {

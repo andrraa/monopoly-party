@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
+import { GO_SALARY, GROUP_COLORS, formatRupiah, getTile } from '@shared/data/boardIndonesia';
 import { calculateNetWorth, getPlayerProperties } from '@shared/engine/rules';
 import type { GameLogEntry, GameState, PaymentNotice, PlayerState } from '@shared/types/game';
 import { getPawnMeta } from '../assets/manifest';
@@ -543,7 +543,7 @@ export function HudOverlay() {
 
           {goBonusNotice && (
             <div className="px-4 py-1.5 rounded-full bg-emerald-500 text-white font-display font-bold text-xs sm:text-sm shadow-lg border-2 border-amber-200">
-              +Rp 200K • {goBonusNotice.playerName} melewati MULAI!
+              +{formatRupiah(GO_SALARY)} • {goBonusNotice.playerName} melewati MULAI!
             </div>
           )}
 

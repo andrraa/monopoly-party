@@ -34,15 +34,17 @@ function startGame(count = 2, fastMode = false): GameState {
 }
 
 describe('Monopoly Party! Global Rules Engine', () => {
-  it('initializes players with Rp 1.500K and 32 houses / 12 hotels', () => {
+  it('initializes players with Rp 2.000K and 32 houses / 12 hotels', () => {
     const state = startGame(4, false);
     expect(state.phase).toBe('PRE_ROLL');
     expect(state.housesRemaining).toBe(MAX_HOUSES_POOL);
     expect(state.hotelsRemaining).toBe(MAX_HOTELS_POOL);
+    expect(STARTING_CASH).toBe(2000);
+    expect(GO_SALARY).toBe(300);
     expect(state.players.every((p) => p.cash === STARTING_CASH)).toBe(true);
   });
 
-  it('gives +Rp 200K when passing MULAI (GO)', () => {
+  it('gives +Rp 300K when passing MULAI (GO)', () => {
     let state = startGame(2);
     state.players[0].position = 38;
     const prevCash = state.players[0].cash;

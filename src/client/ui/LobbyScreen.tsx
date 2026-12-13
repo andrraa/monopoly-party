@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PLAYER_COLORS } from '@shared/data/boardIndonesia';
+import { PLAYER_COLORS, STARTING_CASH, formatRupiah } from '@shared/data/boardIndonesia';
 import type { BotDifficulty, LobbySeatConfig, PawnId } from '@shared/types/game';
 import { PAWN_ASSETS } from '../assets/manifest';
 import { useGameStore } from '../store/gameStore';
@@ -358,7 +358,7 @@ export function LobbyScreen() {
           )}
 
           <div className="text-[10px] sm:text-[11px] font-bold text-slate-500 flex items-center justify-between pt-1.5 gap-1">
-            <span>Modal: Rp 1.500K</span>
+            <span>Modal: {formatRupiah(STARTING_CASH)}</span>
             <span>Ambil Alih &amp; Landmark</span>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import type { ColorGroup, TileDef } from '../types/game';
 
-export const STARTING_CASH = 1500;
-export const GO_SALARY = 200;
+export const STARTING_CASH = 2000;
+export const GO_SALARY = 300;
 export const JAIL_TILE_INDEX = 10;
 export const GO_TO_JAIL_TILE_INDEX = 30;
 export const JAIL_FINE = 50;
@@ -33,7 +33,7 @@ export const GROUP_LABELS: Record<ColorGroup, string> = {
 export const PLAYER_COLORS = ['#EF4444', '#3B82F6', '#10B981', '#F59E0B'] as const;
 
 export const BOARD_TILES: readonly TileDef[] = [
-  { index: 0, name: 'MULAI (GO)', shortName: 'MULAI', type: 'go', subtitle: '+Rp 200K' },
+  { index: 0, name: 'MULAI (GO)', shortName: 'MULAI', type: 'go', subtitle: `+${formatRupiah(GO_SALARY)}` },
   {
     index: 1,
     name: 'Palembang',

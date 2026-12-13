@@ -4,7 +4,7 @@ Monopoly Party! is a full 3D Monopoly web game set on a 40-tile Indonesian map, 
 
 ## Features
 
-- Play on a 40-tile Indonesian map using 1:1 Global Monopoly pricing and rent ratios in compact `Rp` units (starting cash `Rp 1.500K`).
+- Play on a 40-tile Indonesian map using Global Monopoly pricing and rent ratios in compact `Rp` units (starting cash `Rp 2.000K`, pass MULAI `+Rp 300K`).
 - Follow official Global Monopoly rules, including mandatory auctions, even building and selling, limited bank stock (32 houses and 12 hotels), 10% mortgage interest, property trading, jail rules, 32 Nusantara cards, bankruptcy resolution, and an optional 25-round Fast Mode.
 - Choose between 6 chubby Indonesian 3D pawns (Komodo, Ondel-Ondel, Gerobak Bakso, Becak, Garuda, and Orangutan) around a Nusantara island diorama with Monas, Borobudur, a Balinese Pura gate, and animated dice-tray pets.
 - Toss 3D dice with a hold-to-charge power bar, view the floating 3D roll total, watch smooth tile-by-tile pawn hops with diorama auto-follow camera, and let turns finish automatically via a progress bar timer.
