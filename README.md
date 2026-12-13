@@ -41,18 +41,18 @@ npm run dev:worker
 
 ### Deploying to Cloudflare Workers Free Plan
 
-This project uses Workers Static Assets for the client bundle and SQLite-backed Durable Objects (`new_sqlite_classes`) with the WebSocket Hibernation API so it runs within the Cloudflare Workers Free Plan limits.
+This project uses the Cloudflare CLI (`cf`) with [cloudflare.config.ts](cloudflare.config.ts) and SQLite-backed Durable Objects (`storage: 'sqlite'`) with the WebSocket Hibernation API so it runs within the Cloudflare Workers Free Plan limits.
 
 ```bash
-npx wrangler login
+cf auth login
 npm run deploy
 ```
 
-| Binding or setting | Value in `wrangler.jsonc` | Purpose |
+| Binding or setting | Value in `cloudflare.config.ts` | Purpose |
 | :--- | :--- | :--- |
-| `ASSETS` | `./dist/client` | Serves the Vite production bundle and static models |
-| `GAME_ROOM` | `GameRoomDO` | Authoritative game state, SQLite storage, and WebSockets |
-| `migrations` | `new_sqlite_classes: ["GameRoomDO"]` | Enables free-plan SQLite Durable Object storage |
+| `ALLOWED_ORIGINS` | `bindings.text(...)` | Allowed CORS origins for frontend requests |
+| `GAME_ROOM` | `bindings.durableObject({ worker: 'monopoly-party', exportName: 'GameRoomDO' })` | Authoritative game state, SQLite storage, and WebSockets |
+| `exports.GameRoomDO` | `exports.durableObject({ storage: 'sqlite' })` | Enables free-plan SQLite Durable Object storage |
 
 <details>
 <summary>Project structure</summary>
@@ -73,7 +73,7 @@ monopoly-party/
 │   │   └── ui/             # Mobile landscape HUD, lobby, and action modals
 │   └── worker/             # Cloudflare Worker router and GameRoomDO
 ├── tests/                  # Rules unit tests and 50-game Bot stress simulation
-└── wrangler.jsonc          # Cloudflare Workers + Durable Objects configuration
+└── cloudflare.config.ts    # Cloudflare Workers + Durable Objects configuration (cf CLI)
 ```
 
 </details>
