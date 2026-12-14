@@ -288,7 +288,7 @@ export function LobbyScreen() {
               type="button"
               onClick={toggleSoundMuted}
               aria-pressed={!soundMuted}
-              className="pm-chip pm-transition min-h-[40px] px-3.5 py-1.5 font-bold text-[length:var(--text-sm)] text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
+              className="pm-chip pm-transition min-h-[44px] px-3.5 py-1.5 font-bold text-[length:var(--text-sm)] text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
             >
               {soundMuted ? 'Suara mati' : 'Suara aktif'}
             </button>
@@ -320,8 +320,30 @@ export function LobbyScreen() {
           <section aria-label="Panggung karakter 3D">
             <Suspense
               fallback={
-                <div className="pm-stage h-[min(540px,58dvh)] min-h-[340px] grid place-items-center text-[color:var(--muted)] font-display text-[length:var(--text-heading)]">
-                  Menyiapkan panggung 3D...
+                <div
+                  className="pm-stage h-[min(540px,58dvh)] min-h-[340px] sm:min-h-[390px] flex flex-col items-center justify-center gap-3.5 px-6 text-center"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className="flex items-center gap-3">
+                    {['#f2b705', '#f07d2b', '#e56aa0', '#7fd1c0', '#f6e27a'].map((col, idx) => (
+                      <span
+                        key={col}
+                        className="w-3.5 h-3.5 rounded-full animate-pulse"
+                        style={{
+                          backgroundColor: col,
+                          boxShadow: `0 0 12px ${col}`,
+                          animationDelay: `${idx * 140}ms`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <div className="font-display font-bold text-[1.2rem] text-[color:var(--cream)]">
+                    Menyiapkan panggung...
+                  </div>
+                  <p className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
+                    Menyalakan lampu pasar malam dan menata 6 karakter Nusantara
+                  </p>
                 </div>
               }
             >
@@ -370,7 +392,7 @@ export function LobbyScreen() {
                   <button
                     type="button"
                     onClick={leaveToLobby}
-                    className="pm-transition min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[var(--brick)]/20 border border-[var(--brick)]/50 text-[#ffd2cb] font-bold text-[length:var(--text-sm)] hover:bg-[var(--brick)]/35 cursor-pointer shrink-0"
+                    className="pm-transition min-h-[44px] px-3.5 py-1.5 rounded-xl bg-[var(--brick)]/20 border border-[var(--brick)]/50 text-[#ffd2cb] font-bold text-[length:var(--text-sm)] hover:bg-[var(--brick)]/35 cursor-pointer shrink-0"
                   >
                     Keluar
                   </button>
@@ -402,7 +424,7 @@ export function LobbyScreen() {
                     <button
                       type="button"
                       onClick={() => addOnlineBot('pintar')}
-                      className="pm-transition min-h-[40px] px-3.5 py-1.5 rounded-full bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] hover:border-[var(--kunyit)] cursor-pointer"
+                      className="pm-transition min-h-[44px] px-3.5 py-1.5 rounded-full bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] hover:border-[var(--kunyit)] cursor-pointer"
                     >
                       + Tambah Bot
                     </button>
@@ -447,7 +469,7 @@ export function LobbyScreen() {
                           <button
                             type="button"
                             onClick={() => removeOnlineSeat(p.id)}
-                            className="min-h-[36px] px-2.5 rounded-lg bg-[var(--brick)]/20 text-[#ffd2cb] font-bold text-[length:var(--text-sm)] hover:bg-[var(--brick)]/35 cursor-pointer"
+                            className="min-h-[44px] px-3 rounded-lg bg-[var(--brick)]/20 text-[#ffd2cb] font-bold text-[length:var(--text-sm)] hover:bg-[var(--brick)]/35 cursor-pointer"
                           >
                             Hapus
                           </button>
@@ -609,7 +631,7 @@ export function LobbyScreen() {
                               type="button"
                               aria-pressed={playerCount === cnt}
                               onClick={() => handleCountChange(cnt)}
-                              className={`pm-transition min-h-[40px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
+                              className={`pm-transition min-h-[44px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
                                 playerCount === cnt
                                   ? 'bg-[var(--cream)] text-[color:var(--ink)]'
                                   : 'text-[color:var(--muted)] hover:text-[color:var(--cream)]'

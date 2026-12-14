@@ -388,30 +388,59 @@ export function TileActionModal() {
           {isBuyMode && currentPlayer && (
             <div className="mt-4 space-y-3">
               {tile.type === 'property' && tile.houseCost && maxBuyHouses > 0 && (
-                <div>
-                  <div className="text-[length:var(--text-sm)] font-bold text-[color:var(--ink-soft)] mb-1.5">
-                    Sekalian bangun rumah joglo (+{formatRupiah(tile.houseCost)}/rumah)
+                <div className="rounded-xl bg-[#f8eed6] border border-[#e3cf9f] p-2.5 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[length:var(--text-sm)] font-extrabold text-[color:var(--ink)]">
+                      Paket Tanah + Bangunan
+                    </span>
+                    <span className="text-[12px] font-bold text-[color:var(--ink-soft)] tabular-nums">
+                      +{formatRupiah(tile.houseCost)}/rumah
+                    </span>
                   </div>
                   <div
-                    className="flex bg-[#f3e6ca] rounded-xl p-1 gap-1"
+                    className="grid gap-1.5"
+                    style={{ gridTemplateColumns: `repeat(${maxBuyHouses + 1}, minmax(0, 1fr))` }}
                     role="group"
-                    aria-label="Pilih jumlah rumah saat beli"
+                    aria-label="Pilih paket tanah dan bangunan saat beli"
                   >
-                    {Array.from({ length: maxBuyHouses + 1 }, (_, n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={clampedBuyHouses === n}
-                        onClick={() => setSelectedBuyHouses(n)}
-                        className={`pm-transition flex-1 min-h-[38px] rounded-lg text-[length:var(--text-sm)] font-bold cursor-pointer ${
-                          clampedBuyHouses === n
-                            ? 'bg-[var(--ink)] text-[color:var(--cream)]'
-                            : 'text-[color:var(--ink-soft)] hover:text-[color:var(--ink)]'
-                        }`}
-                      >
-                        {n === 0 ? 'Tanah' : `+${n}R`}
-                      </button>
-                    ))}
+                    {Array.from({ length: maxBuyHouses + 1 }, (_, n) => {
+                      const optTotal = (tile.price ?? 0) + (tile.houseCost ?? 0) * n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={clampedBuyHouses === n}
+                          onClick={() => setSelectedBuyHouses(n)}
+                          className={`pm-transition min-h-[46px] px-1.5 py-1.5 rounded-lg text-center leading-tight cursor-pointer ${
+                            clampedBuyHouses === n
+                              ? 'bg-[var(--ink)] text-[color:var(--cream)] shadow-sm'
+                              : 'bg-[#fffaf0] text-[color:var(--ink)] border border-[#e3cf9f] hover:border-[var(--ink)]/50'
+                          }`}
+                        >
+                          <div className="text-[12px] font-extrabold">
+                            {n === 0 ? 'Tanah saja' : `Tanah + ${n}R`}
+                          </div>
+                          <div
+                            className={`text-[11px] font-bold tabular-nums mt-0.5 ${
+                              clampedBuyHouses === n
+                                ? 'text-[color:var(--kunyit)]'
+                                : 'text-[color:var(--ink-soft)]'
+                            }`}
+                          >
+                            {formatRupiah(optTotal)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[12px] font-semibold text-[color:var(--ink-soft)]">
+                    Paket dipilih:{' '}
+                    <b className="text-[color:var(--ink)]">
+                      {clampedBuyHouses === 0
+                        ? 'Tanah kosong saja'
+                        : `Tanah + ${clampedBuyHouses} Rumah Joglo`}
+                    </b>{' '}
+                    · Total <b className="text-[color:var(--ink)] tabular-nums">{formatRupiah(buyTotalCost)}</b>
                   </div>
                 </div>
               )}
@@ -425,17 +454,19 @@ export function TileActionModal() {
                     currentPlayer.id
                   )
                 }
-                className="pm-cta-daun w-full rounded-xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer"
+                className="pm-cta-daun w-full min-h-[48px] rounded-xl py-3.5 text-[1.1rem] disabled:opacity-45 cursor-pointer"
               >
                 {canAffordBuy
-                  ? `Beli untuk ${currentPlayer.name}, ${formatRupiah(buyTotalCost)}`
+                  ? clampedBuyHouses > 0
+                    ? `Beli Paket Tanah + ${clampedBuyHouses}R (${formatRupiah(buyTotalCost)})`
+                    : `Beli Tanah (${formatRupiah(buyTotalCost)})`
                   : 'Saldo tidak cukup'}
               </button>
 
               <button
                 type="button"
                 onClick={() => dispatchIntent({ type: 'DECLINE_PROPERTY' }, currentPlayer.id)}
-                className="pm-transition w-full min-h-[42px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
+                className="pm-transition w-full min-h-[44px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
               >
                 Lewati saja
               </button>
@@ -457,7 +488,7 @@ export function TileActionModal() {
                         type="button"
                         aria-pressed={validUpgradeTarget === target}
                         onClick={() => setSelectedUpgradeTarget(target)}
-                        className={`pm-transition flex-1 min-h-[40px] rounded-lg text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                        className={`pm-transition flex-1 min-h-[44px] rounded-lg text-[length:var(--text-sm)] font-bold cursor-pointer ${
                           validUpgradeTarget === target
                             ? 'bg-[var(--ink)] text-[color:var(--cream)]'
                             : 'text-[color:var(--ink-soft)] hover:text-[color:var(--ink)]'
@@ -490,7 +521,7 @@ export function TileActionModal() {
               <button
                 type="button"
                 onClick={() => dispatchIntent({ type: 'SKIP_UPGRADE' }, currentPlayer.id)}
-                className="pm-transition w-full min-h-[42px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
+                className="pm-transition w-full min-h-[44px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
               >
                 Nanti dulu
               </button>
@@ -516,7 +547,7 @@ export function TileActionModal() {
               <button
                 type="button"
                 onClick={() => dispatchIntent({ type: 'SKIP_TAKEOVER' }, currentPlayer.id)}
-                className="pm-transition w-full min-h-[42px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
+                className="pm-transition w-full min-h-[44px] rounded-xl border border-[#d9c49a] text-[color:var(--ink-soft)] font-bold text-[length:var(--text-body)] hover:bg-[#f3e6ca] cursor-pointer"
               >
                 Tidak jadi
               </button>

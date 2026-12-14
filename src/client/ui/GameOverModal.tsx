@@ -69,7 +69,7 @@ export function GameOverModal() {
           onClick={leaveToLobby}
           className="pm-cta-gold w-full rounded-2xl py-3.5 text-[1.2rem] cursor-pointer"
         >
-          Kembali ke Lobby
+          Kembali
         </button>
       </div>
     </div>

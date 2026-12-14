@@ -29,6 +29,7 @@ export function App() {
     lastRollPower,
     diceAnimating,
     pawnAnimating,
+    awaitingPawnMove,
     goBonusNotice,
     errorBanner,
     setCameraPreset,
@@ -91,23 +92,23 @@ export function App() {
               type="button"
               onClick={toggleSoundMuted}
               aria-pressed={!soundMuted}
-              className="pm-chip pm-transition min-h-[40px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
+              className="pm-chip pm-transition min-h-[44px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
             >
               {soundMuted ? 'Suara mati' : 'Suara'}
             </button>
             <button
               type="button"
               onClick={() => setActiveDrawer('settings')}
-              className="pm-chip pm-transition min-h-[40px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
+              className="pm-chip pm-transition min-h-[44px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[color:var(--cream)] hover:border-[var(--kunyit)] cursor-pointer"
             >
               Pengaturan
             </button>
             <button
               type="button"
               onClick={leaveToLobby}
-              className="pm-chip pm-transition min-h-[40px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[#ffd2cb] hover:border-[var(--brick)] cursor-pointer"
+              className="pm-chip pm-transition min-h-[44px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[#ffd2cb] hover:border-[var(--brick)] cursor-pointer"
             >
-              Lobby
+              Kembali
             </button>
           </div>
         </header>
@@ -144,8 +145,21 @@ export function App() {
               <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-center justify-between gap-2">
                 {currentPlayer && currentTile && (
                   <div className="pm-chip px-3.5 py-1.5 font-display font-bold text-[length:var(--text-body)] text-[color:var(--cream)] max-w-full truncate">
-                    Giliran <b className="text-[color:var(--kunyit)]">{currentPlayer.name}</b> di{' '}
-                    {currentTile.shortName}
+                    {diceAnimating ? (
+                      <>
+                        Giliran <b className="text-[color:var(--kunyit)]">{currentPlayer.name}</b> — mengocok dadu...
+                      </>
+                    ) : pawnAnimating || awaitingPawnMove ? (
+                      <>
+                        Pion <b className="text-[color:var(--kunyit)]">{currentPlayer.name}</b> menuju{' '}
+                        {currentTile.shortName}...
+                      </>
+                    ) : (
+                      <>
+                        Giliran <b className="text-[color:var(--kunyit)]">{currentPlayer.name}</b> di{' '}
+                        {currentTile.shortName}
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -159,7 +173,7 @@ export function App() {
                       type="button"
                       aria-pressed={cameraPreset !== 'top'}
                       onClick={() => setCameraPreset('diorama')}
-                      className={`pm-transition min-h-[38px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
+                      className={`pm-transition min-h-[44px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
                         cameraPreset !== 'top'
                           ? 'bg-[var(--kunyit)] text-[#3a2703]'
                           : 'text-[color:var(--muted)] hover:text-[color:var(--cream)]'
@@ -171,7 +185,7 @@ export function App() {
                       type="button"
                       aria-pressed={cameraPreset === 'top'}
                       onClick={() => setCameraPreset('top')}
-                      className={`pm-transition min-h-[38px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
+                      className={`pm-transition min-h-[44px] px-3 sm:px-3.5 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
                         cameraPreset === 'top'
                           ? 'bg-[var(--kunyit)] text-[#3a2703]'
                           : 'text-[color:var(--muted)] hover:text-[color:var(--cream)]'
@@ -183,9 +197,9 @@ export function App() {
                   <button
                     type="button"
                     onClick={resetCamera}
-                    className="pm-transition min-h-[38px] px-3 rounded-full bg-[rgba(6,17,36,0.84)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] hover:border-[var(--kunyit)] cursor-pointer"
+                    className="pm-transition min-h-[44px] px-3.5 rounded-full bg-[rgba(6,17,36,0.84)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] hover:border-[var(--kunyit)] cursor-pointer"
                   >
-                    Reset
+                    Atur Ulang
                   </button>
                 </div>
               </div>
@@ -213,7 +227,7 @@ export function App() {
 
               {/* Bottom-left interaction hint */}
               <div className="pm-chip pointer-events-none absolute left-3 bottom-3 z-10 px-3.5 py-1.5 text-[length:var(--text-sm)] text-[color:var(--muted)] hidden sm:block">
-                Seret putar, cubit atau scroll zoom, ketuk petak
+                Seret untuk memutar, cubit atau gulir untuk zoom, ketuk petak untuk detail
               </div>
             </div>
           </section>

@@ -303,92 +303,91 @@ function buildOndel(): THREE.Group {
 
 function buildBakso(): THREE.Group {
   const g = new THREE.Group();
-  addMesh(g, BOX(0.62, 0.42, 0.44), pmMat('#f07d2b'), -0.08, 0.46, 0);
-  addMesh(g, BOX(0.64, 0.06, 0.46), pmMat('#c25e1e'), -0.08, 0.68, 0);
-  const glass = addMesh(
-    g,
-    BOX(0.3, 0.3, 0.38),
-    pmMat('#bfe6f2', 0.15, { transparent: true, opacity: 0.38 }),
-    -0.24,
-    0.86,
-    0
-  );
-  glass.castShadow = false;
-  addMesh(g, SPH(0.09, 12, 10), pmMat('#e8dcc4', 0.6), -0.24, 0.78, 0.08);
-  addMesh(g, SPH(0.075, 12, 10), pmMat('#d9c8a8', 0.6), -0.24, 0.78, -0.1);
+  // Compact warm orange wooden cart body (open top so the oversized rooftop bowl is the unmistakable hero)
+  addMesh(g, BOX(0.62, 0.42, 0.48), pmMat('#f07d2b'), -0.14, 0.44, 0);
+  addMesh(g, BOX(0.68, 0.07, 0.54), pmMat('#c25e1e'), -0.14, 0.68, 0);
+  // Subtle striped front apron trim on cart
+  addMesh(g, BOX(0.66, 0.08, 0.04), pmMat('#12907f'), -0.14, 0.62, 0.27);
+  addMesh(g, BOX(0.66, 0.08, 0.04), pmMat('#12907f'), -0.14, 0.62, -0.27);
 
-  const posts: Array<[number, number]> = [
-    [-0.36, 0.18],
-    [-0.36, -0.18],
-    [0.2, 0.18],
-    [0.2, -0.18],
-  ];
-  for (const p of posts) {
-    addLimb(g, p[0], 0.68, p[1], p[0], 1.06, p[1], 0.022, pmMat('#5f3c1a'));
-  }
-  const roof = addMesh(g, BOX(0.7, 0.05, 0.5), pmMat('#12907f'), -0.14, 1.16, 0);
-  roof.rotation.z = 0.05;
-  addMesh(g, BOX(0.7, 0.09, 0.04), pmMat('#0d6e60'), -0.14, 1.1, 0.25);
+  // Cart wheels + rear stands
+  addMesh(g, TOR(0.2, 0.045), pmMat('#2a1c10', 0.6), -0.34, 0.2, 0.28);
+  addMesh(g, CYL(0.065, 0.065, 0.06, 10), pmMat('#f2b705', 0.5), -0.34, 0.2, 0.28, Math.PI / 2, 0, 0);
+  addMesh(g, TOR(0.2, 0.045), pmMat('#2a1c10', 0.6), -0.34, 0.2, -0.28);
+  addMesh(g, CYL(0.065, 0.065, 0.06, 10), pmMat('#f2b705', 0.5), -0.34, 0.2, -0.28, Math.PI / 2, 0, 0);
+  addLimb(g, 0.1, 0.26, 0.18, 0.16, 0.02, 0.2, 0.032, pmMat('#5f3c1a'));
+  addLimb(g, 0.1, 0.26, -0.18, 0.16, 0.02, -0.2, 0.032, pmMat('#5f3c1a'));
 
-  addMesh(g, TOR(0.21, 0.045), pmMat('#2a1c10', 0.6), -0.3, 0.21, 0.26);
-  addMesh(g, CYL(0.07, 0.07, 0.06, 12), pmMat('#f2b705', 0.5), -0.3, 0.21, 0.26, Math.PI / 2, 0, 0);
-  for (let i = 0; i < 3; i++) {
-    addMesh(g, BOX(0.035, 0.38, 0.03), pmMat('#8a5a2b'), -0.3, 0.21, 0.26, 0, 0, (i * Math.PI) / 3);
-  }
-  addLimb(g, 0.16, 0.3, 0.16, 0.24, 0.02, 0.2, 0.03, pmMat('#5f3c1a'));
-  addLimb(g, 0.16, 0.3, -0.16, 0.24, 0.02, -0.2, 0.03, pmMat('#5f3c1a'));
-
+  // Oversized iconic Bakso Bowl on top of the cart — the largest element of the model
   const bowl = new THREE.Group();
-  bowl.position.set(0.08, 0.71, 0);
+  bowl.position.set(-0.14, 0.72, 0);
   g.add(bowl);
-  addMesh(bowl, CYL(0.21, 0.11, 0.14, 18), pmMat('#2b6cb0', 0.45), 0, 0.07, 0);
-  addMesh(bowl, CYL(0.2, 0.2, 0.025, 18), pmMat('#f7e3b0', 0.4), 0, 0.145, 0);
-  const balls: Array<[number, number]> = [
-    [-0.08, 0.05],
-    [0.07, -0.04],
-    [0.02, 0.09],
-    [-0.02, -0.1],
+  // Cobalt blue bowl exterior + bold white ceramic rim so it reads as a big circle from Top-Down
+  addMesh(bowl, CYL(0.42, 0.22, 0.34, 20), pmMat('#2563eb', 0.4), 0, 0.17, 0);
+  addMesh(bowl, TOR(0.41, 0.042), pmMat('#ffffff', 0.4), 0, 0.33, 0, Math.PI / 2, 0, 0);
+  // Warm golden broth surface
+  addMesh(bowl, CYL(0.37, 0.37, 0.035, 20), pmMat('#ffe8a3', 0.4), 0, 0.32, 0);
+  // Chunky meatballs + green scallion garnish
+  const balls: Array<[number, number, number]> = [
+    [-0.14, 0.08, 0.092],
+    [0.12, -0.09, 0.095],
+    [0.08, 0.14, 0.085],
+    [-0.08, -0.13, 0.082],
   ];
-  for (const p of balls) {
-    addMesh(bowl, SPH(0.062, 12, 10), pmMat('#e8dcc4', 0.55), p[0], 0.17, p[1]);
+  for (const [bx, bz, br] of balls) {
+    addMesh(bowl, SPH(br, 10, 8), pmMat('#d4b483', 0.55), bx, 0.37, bz);
   }
-  addLimb(bowl, 0.05, 0.18, 0.02, 0.34, 0.42, 0.1, 0.014, pmMat('#8a5a2b'));
-  addLimb(bowl, 0.1, 0.18, -0.03, 0.4, 0.38, 0.02, 0.014, pmMat('#8a5a2b'));
+  const scallions: Array<[number, number]> = [
+    [0, 0],
+    [-0.19, -0.05],
+    [0.19, 0.04],
+  ];
+  for (const [sx, sz] of scallions) {
+    addMesh(bowl, CYL(0.038, 0.038, 0.025, 8), pmMat('#2e9e6b'), sx, 0.35, sz);
+  }
+  // Bold diagonal chopsticks jutting up and out of the bowl (readable from Diorama & Top-Down)
+  addLimb(bowl, -0.14, 0.34, -0.08, 0.42, 0.78, 0.28, 0.026, pmMat('#5f3c1a'));
+  addLimb(bowl, -0.08, 0.34, -0.14, 0.48, 0.7, 0.14, 0.026, pmMat('#5f3c1a'));
+  addMesh(bowl, SPH(0.03, 8, 6), pmMat('#f2b705'), 0.42, 0.78, 0.28);
+  addMesh(bowl, SPH(0.03, 8, 6), pmMat('#f2b705'), 0.48, 0.7, 0.14);
 
+  // Rising translucent white steam spheres right above the rooftop bowl
   const steam = new THREE.Group();
-  steam.position.set(0.08, 0.95, 0);
+  steam.position.set(-0.14, 1.12, 0);
   g.add(steam);
   for (let i = 0; i < 3; i++) {
     const sMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.65,
       depthWrite: false,
       flatShading: true,
     });
-    const s = addMesh(steam, SPH(0.055, 8, 6), sMat, (i - 1) * 0.09, i * 0.13, 0);
+    const s = addMesh(steam, SPH(0.09, 8, 6), sMat, (i - 1) * 0.12, i * 0.18, 0);
     s.castShadow = false;
     s.receiveShadow = false;
   }
 
+  // Taller seller standing beside/behind the cart (head well above cart top)
   const seller = new THREE.Group();
-  seller.position.set(0.48, 0, 0);
+  seller.position.set(0.42, 0, 0);
   seller.rotation.y = -Math.PI / 2;
   g.add(seller);
-  addLimb(seller, -0.07, 0.42, 0, -0.1, 0.03, 0.1, 0.05, pmMat('#33415e'));
-  addLimb(seller, 0.07, 0.42, 0, 0.12, 0.03, -0.08, 0.05, pmMat('#33415e'));
-  const torso = addMesh(seller, CYL(0.13, 0.16, 0.42, 14), pmMat('#2e9e6b'), 0, 0.63, 0.02);
-  torso.rotation.x = 0.14;
-  addLimb(seller, -0.14, 0.78, 0.04, -0.2, 0.62, 0.3, 0.042, pmMat('#2e9e6b'));
-  addLimb(seller, 0.14, 0.78, 0.04, 0.2, 0.62, 0.3, 0.042, pmMat('#2e9e6b'));
-  addMesh(seller, SPH(0.14, 16, 12), pmMat('#f0c297', 0.6), 0, 0.98, 0.06);
-  const cap = addMesh(seller, SPH(0.145, 16, 10), pmMat('#c94c3a', 0.6), 0, 1.03, 0.05);
+  addLimb(seller, -0.08, 0.52, 0, -0.1, 0.03, 0.08, 0.056, pmMat('#33415e'));
+  addLimb(seller, 0.08, 0.52, 0, 0.11, 0.03, -0.08, 0.056, pmMat('#33415e'));
+  const torso = addMesh(seller, CYL(0.14, 0.17, 0.48, 12), pmMat('#2e9e6b'), 0, 0.76, 0.02);
+  torso.rotation.x = 0.1;
+  addLimb(seller, -0.15, 0.92, 0.04, -0.2, 0.74, 0.28, 0.046, pmMat('#2e9e6b'));
+  addLimb(seller, 0.15, 0.92, 0.04, 0.2, 0.74, 0.28, 0.046, pmMat('#2e9e6b'));
+  addMesh(seller, SPH(0.165, 14, 10), pmMat('#f0c297', 0.6), 0, 1.16, 0.05);
+  const cap = addMesh(seller, SPH(0.17, 14, 10), pmMat('#c94c3a', 0.6), 0, 1.22, 0.04);
   cap.scale.set(1, 0.62, 1);
-  addMesh(seller, BOX(0.2, 0.025, 0.12), pmMat('#a83a2b'), 0, 1.0, 0.2);
-  addEye(seller, -0.05, 0.99, 0.19, 0.026);
-  addEye(seller, 0.05, 0.99, 0.19, 0.026);
-  addLimb(g, 0.23, 0.62, 0.18, 0.42, 0.6, 0.18, 0.025, pmMat('#5f3c1a'));
-  addLimb(g, 0.23, 0.62, -0.18, 0.42, 0.6, -0.18, 0.025, pmMat('#5f3c1a'));
+  addMesh(seller, BOX(0.24, 0.032, 0.14), pmMat('#a83a2b'), 0, 1.19, 0.2);
+  addEye(seller, -0.058, 1.17, 0.205, 0.028);
+  addEye(seller, 0.058, 1.17, 0.205, 0.028);
+  // Push handles from cart to seller
+  addLimb(g, 0.17, 0.68, 0.18, 0.36, 0.72, 0.18, 0.026, pmMat('#5f3c1a'));
+  addLimb(g, 0.17, 0.68, -0.18, 0.36, 0.72, -0.18, 0.026, pmMat('#5f3c1a'));
 
   g.userData.parts = { steam };
   return g;
@@ -448,58 +447,65 @@ function buildBecak(): THREE.Group {
 function buildGaruda(): THREE.Group {
   const g = new THREE.Group();
   const hover = new THREE.Group();
-  hover.position.y = 0.2;
+  hover.position.y = 0.38;
   g.add(hover);
 
-  const body = addMesh(hover, SPH(0.24, 16, 13), pmMat('#a06a33'), 0, 0.42, 0);
-  body.scale.set(0.85, 1.15, 0.95);
-  const chest = addMesh(hover, SPH(0.19, 14, 11), pmMat('#fffaf0', 0.6), 0, 0.4, 0.1);
-  chest.scale.set(0.75, 1.05, 0.7);
+  // Dark espresso-chocolate body with high-contrast pure white chest & head
+  const body = addMesh(hover, SPH(0.24, 14, 11), pmMat('#4a2810'), 0, 0.42, 0);
+  body.scale.set(0.88, 1.15, 0.95);
+  const chest = addMesh(hover, SPH(0.2, 12, 10), pmMat('#ffffff', 0.5), 0, 0.4, 0.12);
+  chest.scale.set(0.8, 1.08, 0.72);
+  // Broad fanned dark-chocolate tail with gold trim
   for (let i = -2; i <= 2; i++) {
-    addMesh(hover, BOX(0.09, 0.34, 0.03), pmMat('#7a4a20'), i * 0.085, 0.08, -0.1, 0.5, i * 0.16, 0);
+    addMesh(hover, BOX(0.11, 0.38, 0.035), pmMat('#3b1e0a'), i * 0.1, 0.06, -0.14, 0.55, i * 0.18, 0);
   }
 
+  // Widest wingspan of all 6 pawns (extends out to ~±1.02) so Top-Down silhouette is unmistakable
   const makeWing = (side: number) => {
     const w = new THREE.Group();
-    w.position.set(side * 0.14, 0.56, 0);
+    w.position.set(side * 0.15, 0.58, 0);
     hover.add(w);
-    for (let i = 0; i < 4; i++) {
-      const len = 0.62 - i * 0.09;
+    // Bold golden shoulder bar along top leading edge
+    const shoulder = addMesh(w, BOX(0.48, 0.085, 0.17), pmMat('#f2b705'), side * 0.3, 0.17, 0.06);
+    shoulder.rotation.z = side * 0.22;
+    for (let i = 0; i < 5; i++) {
+      const len = 0.76 - i * 0.085;
       const f = addMesh(
         w,
-        SPH(0.16, 12, 9),
-        pmMat(i % 2 ? '#b07a3e' : '#8a5a2b'),
-        side * (0.16 + i * 0.15),
-        0.1 - i * 0.055,
-        -0.02 - i * 0.03
+        SPH(0.16, 10, 8),
+        pmMat(i % 2 ? '#5e3214' : '#3d1f0b'),
+        side * (0.21 + i * 0.145),
+        0.15 - i * 0.052,
+        -0.02 - i * 0.042
       );
-      f.scale.set(len / 0.32, 0.32, 0.85);
-      f.rotation.z = side * (0.5 - i * 0.16);
+      f.scale.set(len / 0.32, 0.3, 0.92);
+      f.rotation.z = side * (0.36 - i * 0.13);
     }
     return w;
   };
   const wingL = makeWing(-1);
   const wingR = makeWing(1);
 
-  addMesh(hover, SPH(0.185, 18, 14), pmMat('#fffaf0', 0.55), 0, 0.78, 0.04);
-  addEye(hover, -0.07, 0.82, 0.19, 0.032);
-  addEye(hover, 0.07, 0.82, 0.19, 0.032);
-  addMesh(hover, CONE(0.085, 0.24, 12), pmMat('#f07d2b', 0.5), 0, 0.7, 0.2, Math.PI * 0.72, 0, 0);
+  // Crisp pure white head + bold orange beak + gleaming golden crown
+  addMesh(hover, SPH(0.2, 14, 12), pmMat('#ffffff', 0.5), 0, 0.8, 0.04);
+  addEye(hover, -0.075, 0.84, 0.2, 0.034);
+  addEye(hover, 0.075, 0.84, 0.2, 0.034);
+  addMesh(hover, CONE(0.095, 0.26, 10), pmMat('#f07d2b', 0.45), 0, 0.72, 0.22, Math.PI * 0.72, 0, 0);
   for (let i = -2; i <= 2; i++) {
     addMesh(
       hover,
-      CONE(0.045, 0.17 - Math.abs(i) * 0.025, 6),
-      pmMat('#f2b705', 0.32, { metalness: 0.5 }),
-      i * 0.075,
-      0.98,
+      CONE(0.055, 0.22 - Math.abs(i) * 0.028, 6),
+      pmMat('#f2b705', 0.3, { emissive: new THREE.Color('#b8860b'), emissiveIntensity: 0.35 }),
+      i * 0.085,
+      1.02,
       0.02,
       0,
       0,
-      -i * 0.22
+      -i * 0.24
     );
   }
-  addLimb(hover, -0.09, 0.2, 0.05, -0.11, 0.02, 0.1, 0.035, pmMat('#f07d2b'));
-  addLimb(hover, 0.09, 0.2, 0.05, 0.11, 0.02, 0.1, 0.035, pmMat('#f07d2b'));
+  addLimb(hover, -0.09, 0.2, 0.05, -0.11, 0.02, 0.1, 0.038, pmMat('#f07d2b'));
+  addLimb(hover, 0.09, 0.2, 0.05, 0.11, 0.02, 0.1, 0.038, pmMat('#f07d2b'));
 
   g.userData.parts = { hover, wingL, wingR };
   return g;
@@ -607,9 +613,9 @@ export function idleAnimateCharacter(
   const s = Math.sin(t * 2.1 + phase);
 
   if (pawnId === 'garuda') {
-    if (p.hover) p.hover.position.y = 0.2 + Math.sin(t * 2.6 + phase) * 0.055;
-    if (p.wingL) p.wingL.rotation.z = Math.sin(t * 5.2 + phase) * 0.22;
-    if (p.wingR) p.wingR.rotation.z = -Math.sin(t * 5.2 + phase) * 0.22;
+    if (p.hover) p.hover.position.y = 0.38 + Math.sin(t * 2.6 + phase) * 0.06;
+    if (p.wingL) p.wingL.rotation.z = Math.sin(t * 5.2 + phase) * 0.2;
+    if (p.wingR) p.wingR.rotation.z = -Math.sin(t * 5.2 + phase) * 0.2;
   } else if (pawnId === 'ondel') {
     group.rotation.z = s * 0.055;
     if (p.crown) p.crown.rotation.z = Math.sin(t * 2.1 + phase + 0.5) * 0.06;
@@ -624,12 +630,12 @@ export function idleAnimateCharacter(
     if (p.steam) {
       p.steam.children.forEach((child, i) => {
         const sp = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-        const k = (t * 0.55 + phase * 0.13 + i / 3) % 1;
-        sp.position.y = k * 0.42;
-        sp.position.x = (i - 1) * 0.09 + Math.sin(t * 2 + i) * 0.02;
-        const sc = 0.6 + k * 1.15;
+        const k = (t * 0.52 + phase * 0.13 + i / 3) % 1;
+        sp.position.y = k * 0.62;
+        sp.position.x = (i - 1) * 0.12 + Math.sin(t * 2 + i) * 0.03;
+        const sc = 0.72 + k * 1.1;
         sp.scale.set(sc, sc, sc);
-        sp.material.opacity = 0.42 * (1 - k);
+        sp.material.opacity = 0.72 * (1 - k);
       });
     }
   } else if (pawnId === 'orangutan') {
@@ -659,7 +665,7 @@ export function buildLightStrand(
   const pts = curve.getPoints(24);
   const line = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(pts),
-    new THREE.LineBasicMaterial({ color: 0x0a1830 })
+    new THREE.LineBasicMaterial({ color: 0x3b5c8c, transparent: true, opacity: 0.42 })
   );
   g.add(line);
 

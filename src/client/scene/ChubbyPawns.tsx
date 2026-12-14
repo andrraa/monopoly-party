@@ -3,8 +3,36 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { GameState, MoveAnimationStep, MoveTrace, PlayerState } from '@shared/types/game';
 import { audioManager } from '../store/audioManager';
-import { getPawnWorldPosition } from './boardCoords';
+import { getPawnSlotPlacement } from './boardCoords';
 import { buildCharacterModel, idleAnimateCharacter } from './characterModels';
+
+interface PawnOccupancyEntry {
+  tile: number;
+  inJail: boolean;
+  bankrupt: boolean;
+}
+
+function resolveStableSlot(
+  occupancy: PawnOccupancyEntry[],
+  selfIndex: number,
+  tile: number,
+  inJail: boolean
+): { localSlot: number; count: number } {
+  let localSlot = 0;
+  let count = 0;
+  for (let i = 0; i < occupancy.length; i++) {
+    const entry = occupancy[i];
+    if (!entry || entry.bankrupt) continue;
+    const sameGroup =
+      i === selfIndex
+        ? true
+        : entry.tile === tile && (tile !== 10 || entry.inJail === inJail);
+    if (!sameGroup) continue;
+    if (i < selfIndex) localSlot++;
+    count++;
+  }
+  return { localSlot, count: Math.max(1, count) };
+}
 
 interface SinglePawnProps {
   player: PlayerState;
@@ -12,6 +40,7 @@ interface SinglePawnProps {
   isCurrentTurn: boolean;
   diceAnimating: boolean;
   moveTrace?: MoveTrace | null;
+  occupancyRef: React.MutableRefObject<PawnOccupancyEntry[]>;
   activePawnPosRef?: React.MutableRefObject<THREE.Vector3>;
   onAnimationChange?: (animating: boolean) => void;
   onPassedGo?: (playerId: string) => void;
@@ -30,11 +59,13 @@ function AnimatedPawn({
   isCurrentTurn,
   diceAnimating,
   moveTrace,
+  occupancyRef,
   activePawnPosRef,
   onAnimationChange,
   onPassedGo,
 }: SinglePawnProps) {
   const groupRef = useRef<THREE.Group>(null);
+  const scaleWrapRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
 
@@ -51,21 +82,30 @@ function AnimatedPawn({
     stepPause: 0,
     squash: 0,
     facingY: 0,
+    crowdScale: 1,
     isMoving: false,
     initialized: false,
     lastTraceId: moveTrace?.id ?? 0,
   });
-  const initialPos = useRef(getPawnWorldPosition(player.position, slotIndex, player.inJail));
+
   const targetVecRef = useRef(new THREE.Vector3());
 
   useEffect(() => {
+    const { localSlot, count } = resolveStableSlot(
+      occupancyRef.current,
+      slotIndex,
+      player.position,
+      player.inJail
+    );
+    const initial = getPawnSlotPlacement(player.position, localSlot, count, player.inJail);
+    animRef.current.crowdScale = initial.scale;
     if (groupRef.current) {
-      groupRef.current.position.set(
-        initialPos.current[0],
-        initialPos.current[1],
-        initialPos.current[2]
-      );
+      groupRef.current.position.set(initial.pos[0], initial.pos[1], initial.pos[2]);
     }
+    if (scaleWrapRef.current) {
+      scaleWrapRef.current.scale.setScalar(initial.scale);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -78,12 +118,16 @@ function AnimatedPawn({
   }, [onAnimationChange]);
 
   useEffect(() => {
+    const occ = occupancyRef.current[slotIndex];
+    if (occ) {
+      occ.bankrupt = player.bankrupt;
+    }
     if (player.bankrupt && animRef.current.isMoving) {
       animRef.current.isMoving = false;
       animRef.current.stepQueue = [];
       onAnimationChange?.(false);
     }
-  }, [player.bankrupt, onAnimationChange]);
+  }, [player.bankrupt, slotIndex, occupancyRef, onAnimationChange]);
 
   useEffect(() => {
     const anim = animRef.current;
@@ -91,6 +135,11 @@ function AnimatedPawn({
       anim.initialized = true;
       anim.displayPos = player.position;
       anim.lastTraceId = moveTrace?.id ?? 0;
+      occupancyRef.current[slotIndex] = {
+        tile: player.position,
+        inJail: player.inJail,
+        bankrupt: player.bankrupt,
+      };
       return;
     }
 
@@ -110,7 +159,13 @@ function AnimatedPawn({
     const lastTarget =
       anim.stepQueue.length > 0 ? anim.stepQueue[anim.stepQueue.length - 1].tile : anim.displayPos;
 
-    if (lastTarget === player.position) return;
+    if (lastTarget === player.position) {
+      const occ = occupancyRef.current[slotIndex];
+      if (occ && !anim.isMoving) {
+        occ.inJail = player.inJail;
+      }
+      return;
+    }
 
     const dist = (player.position - lastTarget + 40) % 40;
     if (player.inJail || dist > 14) {
@@ -120,18 +175,21 @@ function AnimatedPawn({
         anim.stepQueue.push({ tile: (lastTarget + i) % 40, kind: 'hop' });
       }
     }
-  }, [player.position, player.inJail, player.id, moveTrace]);
+  }, [player.position, player.inJail, player.bankrupt, player.id, slotIndex, occupancyRef, moveTrace]);
 
   useFrame(({ clock }, delta) => {
-    if (!groupRef.current || !bodyRef.current) return;
+    if (!groupRef.current || !bodyRef.current || !scaleWrapRef.current) return;
     const dt = Math.min(delta, 0.05);
     const anim = animRef.current;
+    const smoothAlpha = 1 - Math.exp(-10 * dt);
 
     const shouldWalk = !diceAnimating && anim.stepQueue.length > 0;
     if (shouldWalk && !anim.isMoving) {
       anim.isMoving = true;
       onAnimationChange?.(true);
     }
+
+    let desiredScale = anim.crowdScale;
 
     if (shouldWalk) {
       const currentStep = anim.stepQueue[0];
@@ -146,12 +204,29 @@ function AnimatedPawn({
         const nextTile = currentStep.tile;
         const isWarp = currentStep.kind === 'warp';
         const isFinalStep = anim.stepQueue.length === 1;
-        const fromPos = getPawnWorldPosition(anim.displayPos, slotIndex, false);
-        const toPos = getPawnWorldPosition(
+        const targetInJail = isFinalStep && nextTile === player.position && player.inJail;
+
+        // Release previous tile occupancy while mid-flight and claim destination on final hop
+        occupancyRef.current[slotIndex] = {
+          tile: isFinalStep ? nextTile : -1,
+          inJail: targetInJail,
+          bankrupt: player.bankrupt,
+        };
+
+        const fromPlacement = getPawnSlotPlacement(anim.displayPos, 0, 1, false);
+        const destSlot = isFinalStep
+          ? resolveStableSlot(occupancyRef.current, slotIndex, nextTile, targetInJail)
+          : { localSlot: 0, count: 1 };
+        const toPlacement = getPawnSlotPlacement(
           nextTile,
-          slotIndex,
-          isFinalStep && nextTile === player.position && player.inJail
+          destSlot.localSlot,
+          destSlot.count,
+          targetInJail
         );
+        desiredScale = isFinalStep ? toPlacement.scale : 0.92;
+
+        const fromPos = fromPlacement.pos;
+        const toPos = toPlacement.pos;
 
         const dx = toPos[0] - fromPos[0];
         const dz = toPos[2] - fromPos[2];
@@ -174,6 +249,11 @@ function AnimatedPawn({
           }
           groupRef.current.position.set(toPos[0], toPos[1], toPos[2]);
           if (anim.stepQueue.length === 0) {
+            occupancyRef.current[slotIndex] = {
+              tile: anim.displayPos,
+              inJail: anim.displayPos === player.position && player.inJail,
+              bankrupt: player.bankrupt,
+            };
             anim.isMoving = false;
             onAnimationChange?.(false);
           }
@@ -188,14 +268,29 @@ function AnimatedPawn({
         }
       }
     } else {
-      const rest = getPawnWorldPosition(
-        anim.displayPos,
+      const standingInJail = anim.displayPos === player.position && player.inJail;
+      const occ = occupancyRef.current[slotIndex];
+      if (!occ || occ.tile !== anim.displayPos || occ.inJail !== standingInJail) {
+        occupancyRef.current[slotIndex] = {
+          tile: anim.displayPos,
+          inJail: standingInJail,
+          bankrupt: player.bankrupt,
+        };
+      }
+      const { localSlot, count } = resolveStableSlot(
+        occupancyRef.current,
         slotIndex,
-        anim.displayPos === player.position && player.inJail
+        anim.displayPos,
+        standingInJail
       );
-      targetVecRef.current.set(rest[0], rest[1], rest[2]);
-      groupRef.current.position.lerp(targetVecRef.current, 0.16);
+      const rest = getPawnSlotPlacement(anim.displayPos, localSlot, count, standingInJail);
+      desiredScale = rest.scale;
+      targetVecRef.current.set(rest.pos[0], rest.pos[1], rest.pos[2]);
+      groupRef.current.position.lerp(targetVecRef.current, smoothAlpha);
     }
+
+    anim.crowdScale = THREE.MathUtils.lerp(anim.crowdScale, desiredScale, smoothAlpha);
+    scaleWrapRef.current.scale.setScalar(anim.crowdScale);
 
     bodyRef.current.rotation.y = anim.facingY;
     bodyRef.current.rotation.x =
@@ -215,7 +310,7 @@ function AnimatedPawn({
     idleAnimateCharacter(characterModel, player.pawn, clock.elapsedTime, slotIndex * 1.7, false);
 
     if (ringRef.current && isCurrentTurn) {
-      const pulse = 1 + Math.sin(clock.elapsedTime * 3.8) * 0.07;
+      const pulse = 1 + Math.sin(clock.elapsedTime * 3.8) * 0.06;
       ringRef.current.scale.set(pulse, pulse, 1);
     }
 
@@ -228,26 +323,33 @@ function AnimatedPawn({
 
   return (
     <group ref={groupRef}>
-      {/* Player-colored base disc */}
-      <mesh position={[0, 0.045, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.31, 0.35, 0.09, 18]} />
-        <meshLambertMaterial color={player.color} flatShading />
-      </mesh>
+      <group ref={scaleWrapRef}>
+        {/* Player-colored base disc — stays fully visible for quick player ID */}
+        <mesh position={[0, 0.045, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.28, 0.31, 0.09, 20]} />
+          <meshLambertMaterial color={player.color} flatShading />
+        </mesh>
 
-      {/* Active turn glowing kunyit gold ring */}
-      <mesh ref={ringRef} position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.35, 0.028, 6, 18]} />
-        <meshLambertMaterial
-          color="#f2b705"
-          emissive="#f2b705"
-          emissiveIntensity={isCurrentTurn ? 1.3 : 0}
-        />
-      </mesh>
+        {/* Active turn glowing kunyit gold ring sitting cleanly above the base disc */}
+        <mesh
+          ref={ringRef}
+          position={[0, 0.1, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          visible={isCurrentTurn}
+        >
+          <torusGeometry args={[0.315, 0.032, 6, 20]} />
+          <meshLambertMaterial
+            color="#f2b705"
+            emissive="#f2b705"
+            emissiveIntensity={1.45}
+          />
+        </mesh>
 
-      {/* Distinct low-poly 3D character */}
-      <group ref={bodyRef} position={[0, 0.09, 0]}>
-        <group scale={0.68}>
-          <primitive object={characterModel} />
+        {/* Distinct low-poly 3D character */}
+        <group ref={bodyRef} position={[0, 0.09, 0]}>
+          <group scale={0.78}>
+            <primitive object={characterModel} />
+          </group>
         </group>
       </group>
     </group>
@@ -270,6 +372,22 @@ export function ChubbyPawns({
   onPawnPassedGo,
 }: ChubbyPawnsProps) {
   const activeCountRef = useRef(0);
+  const occupancyRef = useRef<PawnOccupancyEntry[]>(
+    gameState.players.map((p) => ({
+      tile: p.position,
+      inJail: p.inJail,
+      bankrupt: p.bankrupt,
+    }))
+  );
+
+  // Keep array length aligned if players change (e.g., new match)
+  if (occupancyRef.current.length !== gameState.players.length) {
+    occupancyRef.current = gameState.players.map((p) => ({
+      tile: p.position,
+      inJail: p.inJail,
+      bankrupt: p.bankrupt,
+    }));
+  }
 
   const handlePawnAnim = useRef((animating: boolean) => {
     activeCountRef.current = Math.max(0, activeCountRef.current + (animating ? 1 : -1));
@@ -297,6 +415,7 @@ export function ChubbyPawns({
           isCurrentTurn={idx === gameState.currentPlayerIndex}
           diceAnimating={diceAnimating}
           moveTrace={gameState.lastMoveTrace}
+          occupancyRef={occupancyRef}
           activePawnPosRef={activePawnPosRef}
           onAnimationChange={stableOnAnim}
           onPassedGo={onPawnPassedGo}

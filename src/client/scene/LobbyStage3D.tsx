@@ -27,9 +27,22 @@ interface LobbyStage3DProps {
 
 const EXTRA_ROT: Partial<Record<PawnId, number>> = {
   komodo: 0.4,
-  bakso: -0.55,
+  bakso: -0.35,
   becak: 0.7,
 };
+
+function StageReadyNotifier({ onReady }: { onReady: () => void }) {
+  const firedRef = useRef(false);
+  useFrame(() => {
+    if (!firedRef.current) {
+      firedRef.current = true;
+      onReady();
+    }
+  });
+  return null;
+}
+
+const LOADING_BULB_COLORS = ['#f2b705', '#f07d2b', '#e56aa0', '#7fd1c0', '#f6e27a'];
 
 function PasarMalamStageBackdrop() {
   const backdrop = useMemo(() => {
@@ -229,6 +242,7 @@ export function LobbyStage3D({
   const webglOk = webglTier !== 'none';
   const isSoftware = webglTier === 'software';
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -286,6 +300,7 @@ export function LobbyStage3D({
             )}
 
             <PasarMalamStageBackdrop />
+            <StageReadyNotifier onReady={() => setSceneReady(true)} />
 
             {PAWN_ASSETS.map((pawn, idx) => {
               const isSelected = pawn.id === selectedPawn;
@@ -321,6 +336,34 @@ export function LobbyStage3D({
         </WebGLErrorBoundary>
       ) : (
         fallback2D
+      )}
+
+      {webglOk && !sceneReady && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3.5 bg-gradient-to-b from-[#0d2450] to-[#0b1e3a] px-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-center gap-3">
+            {LOADING_BULB_COLORS.map((col, idx) => (
+              <span
+                key={col}
+                className="w-3.5 h-3.5 rounded-full animate-pulse"
+                style={{
+                  backgroundColor: col,
+                  boxShadow: `0 0 12px ${col}`,
+                  animationDelay: `${idx * 140}ms`,
+                }}
+              />
+            ))}
+          </div>
+          <div className="font-display font-bold text-[1.2rem] text-[color:var(--cream)]">
+            Menyiapkan panggung...
+          </div>
+          <p className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
+            Menyalakan lampu pasar malam dan menata 6 karakter Nusantara
+          </p>
+        </div>
       )}
 
       {webglOk && (

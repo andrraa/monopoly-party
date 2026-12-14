@@ -111,14 +111,8 @@ export function TradeModal() {
   const partners = gameState.players.filter((p) => !p.bankrupt && p.id !== currentPlayer.id);
   const selectedPartner = partners.find((p) => p.id === targetId) ?? partners[0];
 
-  const myTiles = getPlayerProperties(gameState, currentPlayer.id).filter((idx) =>
-    isTileTradeable(gameState, currentPlayer.id, idx)
-  );
-  const partnerTiles = selectedPartner
-    ? getPlayerProperties(gameState, selectedPartner.id).filter((idx) =>
-        isTileTradeable(gameState, selectedPartner.id, idx)
-      )
-    : [];
+  const myAllTiles = getPlayerProperties(gameState, currentPlayer.id);
+  const partnerAllTiles = selectedPartner ? getPlayerProperties(gameState, selectedPartner.id) : [];
 
   const toggleTile = (list: number[], setList: (next: number[]) => void, idx: number) => {
     setList(list.includes(idx) ? list.filter((i) => i !== idx) : [...list, idx]);
@@ -141,6 +135,10 @@ export function TradeModal() {
       },
       currentPlayer.id
     );
+    setOfferCash(0);
+    setRequestCash(0);
+    setOfferTiles([]);
+    setRequestTiles([]);
     setActiveDrawer('none');
   };
 
@@ -165,7 +163,7 @@ export function TradeModal() {
                   setTargetId(e.target.value);
                   setRequestTiles([]);
                 }}
-                className="min-h-[40px] px-3 rounded-xl border border-[var(--line)] bg-[rgba(6,17,36,0.72)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)]"
+                className="min-h-[44px] px-3 rounded-xl border border-[var(--line)] bg-[rgba(6,17,36,0.72)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)]"
               >
                 {partners.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -178,7 +176,7 @@ export function TradeModal() {
           <button
             type="button"
             onClick={() => setActiveDrawer('none')}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
+            className="min-h-[44px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
           >
             Tutup
           </button>
@@ -209,37 +207,65 @@ export function TradeModal() {
                     onChange={(e) =>
                       setOfferCash(Math.max(0, Math.min(currentPlayer.cash, Number(e.target.value) || 0)))
                     }
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-bold tabular-nums"
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-bold tabular-nums"
                   />
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {myTiles.length === 0 ? (
+                <div className="space-y-2">
+                  {myAllTiles.length === 0 ? (
                     <span className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
-                      Belum ada properti yang bisa ditukar.
+                      Belum memiliki properti.
                     </span>
                   ) : (
-                    myTiles.map((idx) => {
-                      const tile = getTile(idx);
-                      const active = offerTiles.includes(idx);
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => toggleTile(offerTiles, setOfferTiles, idx)}
-                          className={`pm-transition flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border-2 text-[length:var(--text-sm)] font-bold cursor-pointer ${
-                            active
-                              ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/18 text-[color:var(--cream)]'
-                              : 'border-[var(--line)] bg-[rgba(6,17,36,0.5)] text-[color:var(--muted)]'
-                          }`}
-                        >
-                          <span
-                            className="w-2.5 h-2.5 rounded-full"
-                            style={{ backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#5aa9d6' }}
-                          />
-                          {tile.shortName}
-                        </button>
-                      );
-                    })
+                    <div className="flex flex-wrap gap-2">
+                      {myAllTiles.map((idx) => {
+                        const tile = getTile(idx);
+                        const prop = gameState.properties[idx];
+                        const tradeable = isTileTradeable(gameState, currentPlayer.id, idx);
+                        const active = offerTiles.includes(idx);
+                        const swatch = tile.group ? GROUP_COLORS[tile.group] : '#5aa9d6';
+
+                        if (!tradeable) {
+                          const buildingWord = prop?.houses === 5 ? 'hotel' : 'rumah';
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled
+                              title={`${tile.shortName}: jual ${buildingWord} dulu untuk menukar`}
+                              className="flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-xl border border-dashed border-[var(--line)] bg-[rgba(6,17,36,0.32)] text-left text-[length:var(--text-sm)] text-[color:var(--muted)] opacity-75 cursor-not-allowed w-full"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 opacity-60"
+                                style={{ backgroundColor: swatch }}
+                              />
+                              <span className="leading-snug">
+                                <b className="text-[color:var(--cream)]/80">{tile.shortName}:</b> jual{' '}
+                                {buildingWord} dulu untuk menukar
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => toggleTile(offerTiles, setOfferTiles, idx)}
+                            className={`pm-transition flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl border-2 text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                              active
+                                ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/18 text-[color:var(--cream)]'
+                                : 'border-[var(--line)] bg-[rgba(6,17,36,0.5)] text-[color:var(--muted)]'
+                            }`}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-full"
+                              style={{ backgroundColor: swatch }}
+                            />
+                            {tile.shortName}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               </div>
@@ -264,37 +290,67 @@ export function TradeModal() {
                         Math.max(0, Math.min(selectedPartner?.cash ?? 0, Number(e.target.value) || 0))
                       )
                     }
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-bold tabular-nums"
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[rgba(6,17,36,0.75)] border border-[var(--line)] text-[color:var(--cream)] font-bold tabular-nums"
                   />
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {partnerTiles.length === 0 ? (
+                <div className="space-y-2">
+                  {partnerAllTiles.length === 0 ? (
                     <span className="text-[length:var(--text-sm)] text-[color:var(--muted)]">
-                      Lawan belum punya properti yang bisa ditukar.
+                      Lawan belum memiliki properti.
                     </span>
                   ) : (
-                    partnerTiles.map((idx) => {
-                      const tile = getTile(idx);
-                      const active = requestTiles.includes(idx);
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => toggleTile(requestTiles, setRequestTiles, idx)}
-                          className={`pm-transition flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl border-2 text-[length:var(--text-sm)] font-bold cursor-pointer ${
-                            active
-                              ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/18 text-[color:var(--cream)]'
-                              : 'border-[var(--line)] bg-[rgba(6,17,36,0.5)] text-[color:var(--muted)]'
-                          }`}
-                        >
-                          <span
-                            className="w-2.5 h-2.5 rounded-full"
-                            style={{ backgroundColor: tile.group ? GROUP_COLORS[tile.group] : '#5aa9d6' }}
-                          />
-                          {tile.shortName}
-                        </button>
-                      );
-                    })
+                    <div className="flex flex-wrap gap-2">
+                      {partnerAllTiles.map((idx) => {
+                        const tile = getTile(idx);
+                        const prop = gameState.properties[idx];
+                        const tradeable = selectedPartner
+                          ? isTileTradeable(gameState, selectedPartner.id, idx)
+                          : false;
+                        const active = requestTiles.includes(idx);
+                        const swatch = tile.group ? GROUP_COLORS[tile.group] : '#5aa9d6';
+
+                        if (!tradeable) {
+                          const buildingWord = prop?.houses === 5 ? 'hotel' : 'rumah';
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled
+                              title={`${tile.shortName}: jual ${buildingWord} dulu untuk menukar`}
+                              className="flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-xl border border-dashed border-[var(--line)] bg-[rgba(6,17,36,0.32)] text-left text-[length:var(--text-sm)] text-[color:var(--muted)] opacity-75 cursor-not-allowed w-full"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 opacity-60"
+                                style={{ backgroundColor: swatch }}
+                              />
+                              <span className="leading-snug">
+                                <b className="text-[color:var(--cream)]/80">{tile.shortName}:</b> jual{' '}
+                                {buildingWord} dulu untuk menukar
+                              </span>
+                            </button>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => toggleTile(requestTiles, setRequestTiles, idx)}
+                            className={`pm-transition flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl border-2 text-[length:var(--text-sm)] font-bold cursor-pointer ${
+                              active
+                                ? 'border-[var(--kunyit)] bg-[var(--kunyit)]/18 text-[color:var(--cream)]'
+                                : 'border-[var(--line)] bg-[rgba(6,17,36,0.5)] text-[color:var(--muted)]'
+                            }`}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-full"
+                              style={{ backgroundColor: swatch }}
+                            />
+                            {tile.shortName}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               </div>

@@ -1,5 +1,4 @@
-import { memo, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { memo, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOARD_TILES } from '@shared/data/boardIndonesia';
@@ -13,11 +12,15 @@ interface IndonesiaBoardProps {
   onSelectTile: (tileIndex: number) => void;
 }
 
-const FLAG_POLE_GEO = new THREE.CylinderGeometry(0.02, 0.022, 0.56, 7);
-const FLAG_FINIAL_GEO = new THREE.SphereGeometry(0.04, 8, 6);
-const FLAG_CLOTH_GEO = new THREE.BoxGeometry(0.31, 0.2, 0.024);
+const OWNER_BAR_GEO = new THREE.BoxGeometry(0.95, 0.14, 0.24);
+const OWNER_TRIM_GEO = new THREE.BoxGeometry(0.99, 0.04, 0.28);
 
-const OwnershipFlag = memo(function OwnershipFlag({
+/**
+ * Primary ownership indicator: a bold player-colored ribbon bar along the outer
+ * wooden rim of each owned tile — unmistakable in both Diorama and Top-Down views,
+ * never covering tile text, pawns, or Joglo buildings.
+ */
+const OwnershipBand = memo(function OwnershipBand({
   tileIndex,
   color,
   mortgaged,
@@ -26,32 +29,30 @@ const OwnershipFlag = memo(function OwnershipFlag({
   color: string;
   mortgaged: boolean;
 }) {
-  const flagRef = useRef<THREE.Group>(null);
-  const tf = getTileTransform(tileIndex);
-
   const { pos, rotY } = useMemo(() => {
-    // Sit neatly near the inner-left edge of the tile so it doesn't collide with Joglo houses
-    const localX = -tf.width * 0.34;
-    const localZ = -tf.depth * 0.5 + 0.22;
+    const tf = getTileTransform(tileIndex);
+    const localZ = tf.depth * 0.5 + 0.13;
     const cos = Math.cos(tf.rotY);
     const sin = Math.sin(tf.rotY);
-    const wx = tf.x + localX * cos + localZ * sin;
-    const wz = tf.z - localX * sin + localZ * cos;
-    return { pos: [wx, 0.2, wz] as [number, number, number], rotY: tf.rotY };
-  }, [tf]);
+    const wx = tf.x + localZ * sin;
+    const wz = tf.z + localZ * cos;
+    return { pos: [wx, 0.21, wz] as [number, number, number], rotY: tf.rotY };
+  }, [tileIndex]);
 
-  useFrame(({ clock }) => {
-    if (flagRef.current) {
-      flagRef.current.rotation.y = rotY + Math.sin(clock.elapsedTime * 2.4 + tileIndex) * 0.14;
-    }
-  });
+  const fill = mortgaged ? '#64748b' : color;
 
   return (
-    <group ref={flagRef} position={pos} rotation={[0, rotY, 0]}>
-      <mesh position={[0, 0.28, 0]} geometry={FLAG_POLE_GEO} material={pmMat('#5f3c1a')} castShadow />
-      <mesh position={[0, 0.58, 0]} geometry={FLAG_FINIAL_GEO} material={pmMat('#f2b705')} />
-      <mesh position={[0.16, 0.44, 0]} geometry={FLAG_CLOTH_GEO} castShadow>
-        <meshLambertMaterial color={mortgaged ? '#64748b' : color} flatShading />
+    <group position={pos} rotation={[0, rotY, 0]}>
+      {/* Dark wooden socket frame for contrast */}
+      <mesh position={[0, -0.05, 0]} geometry={OWNER_TRIM_GEO} material={pmMat('#2a1c10')} />
+      {/* Bold player-colored ownership bar */}
+      <mesh geometry={OWNER_BAR_GEO} castShadow>
+        <meshLambertMaterial
+          color={fill}
+          emissive={fill}
+          emissiveIntensity={mortgaged ? 0.05 : 0.3}
+          flatShading
+        />
       </mesh>
     </group>
   );
@@ -63,7 +64,7 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
     const root = new THREE.Group();
 
     const base1 = new THREE.Mesh(
-      new THREE.BoxGeometry(outerSpan + 0.9, 0.44, outerSpan + 0.9),
+      new THREE.BoxGeometry(outerSpan + 0.96, 0.44, outerSpan + 0.96),
       pmMat('#5f3c1a')
     );
     base1.position.set(0, -0.18, 0);
@@ -72,7 +73,7 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
     root.add(base1);
 
     const base2 = new THREE.Mesh(
-      new THREE.BoxGeometry(outerSpan + 0.42, 0.2, outerSpan + 0.42),
+      new THREE.BoxGeometry(outerSpan + 0.56, 0.2, outerSpan + 0.56),
       pmMat('#8a5a2b')
     );
     base2.position.set(0, 0.06, 0);
@@ -157,7 +158,7 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
     return list;
   }, [gameState.properties]);
 
-  const ownedFlags = useMemo(() => {
+  const ownedBands = useMemo(() => {
     const list: Array<{ idx: number; color: string; mortgaged: boolean }> = [];
     for (let idx = 0; idx < BOARD_TILES.length; idx++) {
       const prop = gameState.properties[idx];
@@ -202,9 +203,9 @@ export function IndonesiaBoard({ gameState, onSelectTile }: IndonesiaBoardProps)
         );
       })}
 
-      {/* Animated ownership flags */}
-      {ownedFlags.map((f) => (
-        <OwnershipFlag key={`flag_${f.idx}`} tileIndex={f.idx} color={f.color} mortgaged={f.mortgaged} />
+      {/* Bold player-colored ownership bars along the outer rim */}
+      {ownedBands.map((b) => (
+        <OwnershipBand key={`own_${b.idx}`} tileIndex={b.idx} color={b.color} mortgaged={b.mortgaged} />
       ))}
     </group>
   );

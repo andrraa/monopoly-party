@@ -83,7 +83,7 @@ export function PropertyDrawer() {
           <button
             type="button"
             onClick={() => setActiveDrawer('none')}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer shrink-0"
+            className="min-h-[44px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer shrink-0"
           >
             Tutup
           </button>
@@ -148,7 +148,7 @@ export function PropertyDrawer() {
                                 onClick={() =>
                                   dispatchIntent({ type: 'BUILD_HOUSE', tileIndex: idx }, actor.id)
                                 }
-                                className="pm-transition min-h-[38px] rounded-lg bg-[var(--daun)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
+                                className="pm-transition min-h-[44px] rounded-lg bg-[var(--daun)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
                               >
                                 + Bangun
                               </button>
@@ -158,7 +158,7 @@ export function PropertyDrawer() {
                                 onClick={() =>
                                   dispatchIntent({ type: 'SELL_HOUSE', tileIndex: idx }, actor.id)
                                 }
-                                className="pm-transition min-h-[38px] rounded-lg bg-[var(--oranye)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
+                                className="pm-transition min-h-[44px] rounded-lg bg-[var(--oranye)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
                               >
                                 Jual R
                               </button>
@@ -171,7 +171,7 @@ export function PropertyDrawer() {
                               onClick={() =>
                                 dispatchIntent({ type: 'MORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
                               }
-                              className="pm-transition col-span-2 min-h-[38px] rounded-lg bg-[rgba(255,255,255,0.08)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] disabled:opacity-35 hover:border-[var(--kunyit)] cursor-pointer"
+                              className="pm-transition col-span-2 min-h-[44px] rounded-lg bg-[rgba(255,255,255,0.08)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] disabled:opacity-35 hover:border-[var(--kunyit)] cursor-pointer"
                             >
                               Gadai (+{formatRupiah(getMortgageValue(idx))})
                             </button>
@@ -182,7 +182,7 @@ export function PropertyDrawer() {
                               onClick={() =>
                                 dispatchIntent({ type: 'UNMORTGAGE_PROPERTY', tileIndex: idx }, actor.id)
                               }
-                              className="pm-transition col-span-2 min-h-[38px] rounded-lg bg-[var(--biru)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
+                              className="pm-transition col-span-2 min-h-[44px] rounded-lg bg-[var(--biru)] text-white font-bold text-[length:var(--text-sm)] disabled:opacity-35 cursor-pointer"
                             >
                               Tebus ({formatRupiah(getUnmortgageCost(idx))})
                             </button>

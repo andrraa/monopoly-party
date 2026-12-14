@@ -178,71 +178,55 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
     felt.receiveShadow = true;
     tray.add(felt);
 
-    // 4 corner plaza light poles + criss-cross glowing festival lights
-    const poleCoords: Array<[number, number]> = [
-      [-4.15, -4.15],
-      [4.15, -4.15],
-      [4.15, 4.15],
-      [-4.15, 4.15],
+    // Perimeter festival light poles OUTSIDE the board (no cables crossing tiles or Alun-Alun)
+    const perimCoords: Array<[number, number]> = [
+      [-8.3, -7.6],
+      [8.3, -7.6],
+      [8.5, 5.4],
+      [-8.5, 5.4],
     ];
-    const tops: THREE.Vector3[] = [];
-    for (const [px, pz] of poleCoords) {
-      addLimb(plaza, px, 0, pz, px, 3.1, pz, 0.045, pmMat('#3a2a16', 0.9));
+    const perimTops: THREE.Vector3[] = [];
+    for (const [px, pz] of perimCoords) {
+      addLimb(root, px, -0.4, pz, px, 3.5, pz, 0.05, pmMat('#3a2a16', 0.9));
       const cap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.09, 10, 8),
+        new THREE.SphereGeometry(0.1, 8, 6),
         pmMat('#f2b705', 0.4, { emissive: new THREE.Color('#f2b705'), emissiveIntensity: 1.4 })
       );
-      cap.position.set(px, 3.18, pz);
-      plaza.add(cap);
-      tops.push(new THREE.Vector3(px, 3.1, pz));
+      cap.position.set(px, 3.58, pz);
+      root.add(cap);
+      perimTops.push(new THREE.Vector3(px, 3.5, pz));
     }
-    for (let i = 0; i < 4; i++) {
-      plaza.add(buildLightStrand(tops[i], tops[(i + 1) % 4], 0.55, 11));
-    }
-    plaza.add(buildLightStrand(tops[0], tops[2], 0.85, 13));
-    plaza.add(buildLightStrand(tops[1], tops[3], 0.85, 13));
+    // Outer back, right, and left perimeter strands only
+    root.add(buildLightStrand(perimTops[0], perimTops[1], 0.9, 17));
+    root.add(buildLightStrand(perimTops[1], perimTops[2], 0.65, 13));
+    root.add(buildLightStrand(perimTops[3], perimTops[0], 0.65, 13));
 
-    // Surrounding Pasar Malam stalls + trees outside the board
+    // Surrounding Pasar Malam stalls + trees framed cleanly outside the board without clipping top viewport
     const stalls: Array<[number, number, number, string, string]> = [
-      [-10.2, -4.6, 1.15, '#c94c3a', '#fff3d6'],
-      [10.2, -4.8, -1.15, '#12907f', '#fff3d6'],
-      [-10.4, 3.8, 1.7, '#f2b705', '#c94c3a'],
-      [10.4, 3.6, -1.7, '#e56aa0', '#fff3d6'],
-      [-5.6, -10.3, 0.25, '#2b6cb0', '#fff3d6'],
-      [5.9, -10.3, -0.25, '#f07d2b', '#fff3d6'],
+      [-9.5, -4.2, 1.25, '#c94c3a', '#fff3d6'],
+      [9.5, -4.4, -1.25, '#12907f', '#fff3d6'],
+      [-9.7, 2.8, 1.65, '#f2b705', '#c94c3a'],
+      [9.7, 2.6, -1.65, '#e56aa0', '#fff3d6'],
     ];
     for (const [x, z, ry, ca, cb] of stalls) {
       const st = buildPasarMalamStall(ca, cb);
       st.position.set(x, -0.4, z);
       st.rotation.y = ry;
+      st.scale.setScalar(0.86);
       root.add(st);
     }
 
     const outerTrees: Array<[number, number, number]> = [
-      [-9.1, -9.1, 1.7],
-      [9.3, -8.9, 1.9],
-      [-11.5, 0.4, 1.5],
-      [11.7, 0.2, 1.6],
-      [-3.1, -11.8, 2.0],
-      [2.8, -12.0, 1.8],
+      [-8.7, -7.8, 1.2],
+      [8.7, -7.8, 1.25],
+      [-10.6, -0.7, 1.25],
+      [10.6, -0.8, 1.3],
     ];
     for (const [x, z, s] of outerTrees) {
       const tr = buildPasarMalamTree(s);
       tr.position.set(x, -0.4, z);
       root.add(tr);
     }
-
-    // Back grand string lights
-    addLimb(root, -10.0, -0.4, -7.2, -10.0, 3.6, -7.2, 0.055, pmMat('#3a2a16', 0.9));
-    addLimb(root, 10.0, -0.4, -7.2, 10.0, 3.6, -7.2, 0.055, pmMat('#3a2a16', 0.9));
-    root.add(
-      buildLightStrand(
-        new THREE.Vector3(-10.0, 3.6, -7.2),
-        new THREE.Vector3(10.0, 3.6, -7.2),
-        1.1,
-        19
-      )
-    );
 
     const cat = buildRefereeCat();
     return { worldRoot: optimizeStaticGroup(root), catModel: cat };

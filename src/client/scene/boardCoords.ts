@@ -120,28 +120,102 @@ export function getTileTransform(index: number): TileTransform {
   };
 }
 
-const SLOT_OFFSETS: readonly [number, number][] = [
-  [-0.24, -0.18],
-  [0.24, -0.18],
-  [-0.24, 0.24],
-  [0.24, 0.24],
+export interface PawnSlotPlacement {
+  pos: [number, number, number];
+  scale: number;
+}
+
+const CORNER_2_SLOTS: readonly [number, number][] = [
+  [-0.4, 0.04],
+  [0.4, -0.04],
 ];
 
-export function getPawnWorldPosition(
+const CORNER_4_SLOTS: readonly [number, number][] = [
+  [-0.43, -0.38],
+  [0.43, -0.38],
+  [-0.43, 0.42],
+  [0.43, 0.42],
+];
+
+// Edge pawn zone stays in localZ in [-0.30, +0.76], completely clear of the inner color strip & Joglo houses
+const EDGE_2_SLOTS: readonly [number, number][] = [
+  [-0.19, -0.02],
+  [0.19, 0.46],
+];
+
+const EDGE_4_SLOTS: readonly [number, number][] = [
+  [-0.25, -0.04],
+  [0.25, -0.04],
+  [-0.25, 0.48],
+  [0.25, 0.48],
+];
+
+const JAIL_CELL_2_SLOTS: readonly [number, number][] = [
+  [-0.22, 0],
+  [0.22, 0],
+];
+
+const JAIL_CELL_4_SLOTS: readonly [number, number][] = [
+  [-0.23, -0.22],
+  [0.23, -0.22],
+  [-0.23, 0.22],
+  [0.23, 0.22],
+];
+
+const JAIL_VISITING_SLOTS: readonly [number, number][] = [
+  [-0.56, 0.54],
+  [-0.02, 0.56],
+  [-0.56, -0.02],
+  [0.48, 0.56],
+];
+
+export function getPawnSlotPlacement(
   tileIndex: number,
-  slotIndex: number,
+  localSlot: number,
+  occupantCount: number,
   inJail: boolean
-): [number, number, number] {
+): PawnSlotPlacement {
   const t = getTileTransform(tileIndex);
-  const [ox, oz] = SLOT_OFFSETS[slotIndex % 4];
+  const count = Math.max(1, Math.min(4, occupantCount));
+  const slot = Math.max(0, Math.min(3, localSlot));
 
   if (tileIndex === 10) {
     if (inJail) {
-      // Inside cell area (top-right quadrant of corner 10)
-      return [t.x + 0.16 + ox * 0.55, 0.2, t.z - 0.16 + oz * 0.55];
+      if (count === 1) {
+        return { pos: [t.x + 0.18, 0.2, t.z - 0.18], scale: 0.9 };
+      }
+      if (count === 2) {
+        const [dx, dz] = JAIL_CELL_2_SLOTS[slot % 2];
+        return { pos: [t.x + 0.18 + dx, 0.2, t.z - 0.18 + dz], scale: 0.76 };
+      }
+      const [dx, dz] = JAIL_CELL_4_SLOTS[slot % 4];
+      return { pos: [t.x + 0.18 + dx, 0.2, t.z - 0.18 + dz], scale: 0.68 };
     }
-    // Just visiting rim (outer corner edge)
-    return [t.x - 0.52 + (slotIndex % 2) * 0.3, 0.2, t.z + 0.52 - Math.floor(slotIndex / 2) * 0.3];
+    const [vx, vz] = JAIL_VISITING_SLOTS[slot % 4];
+    const scale = count >= 3 ? 0.74 : count === 2 ? 0.86 : 0.96;
+    return { pos: [t.x + vx, 0.2, t.z + vz], scale };
+  }
+
+  let ox = 0;
+  let oz = t.isCorner ? 0 : 0.2;
+  let scale = 1;
+
+  if (t.isCorner) {
+    if (count === 2) {
+      [ox, oz] = CORNER_2_SLOTS[slot % 2];
+      scale = 0.94;
+    } else if (count >= 3) {
+      [ox, oz] = CORNER_4_SLOTS[slot % 4];
+      scale = 0.8;
+    }
+  } else {
+    if (count === 2) {
+      [ox, oz] = EDGE_2_SLOTS[slot % 2];
+      scale = 0.85;
+    } else if (count >= 3) {
+      [ox, oz] = EDGE_4_SLOTS[slot % 4];
+      scale = 0.72;
+    }
   }
 
   // Rotate local offset by tile rotY
@@ -149,7 +223,15 @@ export function getPawnWorldPosition(
   const sin = Math.sin(t.rotY);
   const wx = t.x + ox * cos + oz * sin;
   const wz = t.z - ox * sin + oz * cos;
-  return [wx, 0.2, wz];
+  return { pos: [wx, 0.2, wz], scale };
+}
+
+export function getPawnWorldPosition(
+  tileIndex: number,
+  slotIndex: number,
+  inJail: boolean
+): [number, number, number] {
+  return getPawnSlotPlacement(tileIndex, slotIndex % 4, 4, inJail).pos;
 }
 
 export function getBuildingSlotPosition(
@@ -158,16 +240,16 @@ export function getBuildingSlotPosition(
   totalHouses: number
 ): [number, number, number, number] {
   const t = getTileTransform(tileIndex);
-  // Color strip sits on the inner edge (local z = -EDGE_DEPTH/2 + 0.2)
-  const localZ = -EDGE_DEPTH * 0.5 + 0.21;
-  const span = 0.68;
+  // Color strip sits on the inner edge (local z = -EDGE_DEPTH/2 .. -EDGE_DEPTH/2 + 0.33)
+  const localZ = -EDGE_DEPTH * 0.5 + 0.19;
+  const span = totalHouses === 2 ? 0.44 : totalHouses === 3 ? 0.66 : 0.78;
   const localX =
     totalHouses <= 1 ? 0 : -span * 0.5 + (houseIndex / (totalHouses - 1)) * span;
   const cos = Math.cos(t.rotY);
   const sin = Math.sin(t.rotY);
   const wx = t.x + localX * cos + localZ * sin;
   const wz = t.z - localX * sin + localZ * cos;
-  return [wx, 0.21, wz, t.rotY];
+  return [wx, 0.205, wz, t.rotY];
 }
 
 export function getOwnerPinPosition(tileIndex: number): [number, number, number] {

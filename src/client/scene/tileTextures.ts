@@ -102,15 +102,15 @@ function drawTileCanvas(
     ctx.fillRect(-W / 2, -H / 2 + stripH - 3, W, 3);
   }
 
-  // Tile name
+  // Tile name — crisp high-contrast lettering readable on all 4 rotated edges
   const label = isCorner ? tile.shortName : tile.shortName;
-  ctx.fillStyle = isCorner ? '#a83a2b' : '#2a1c10';
+  ctx.fillStyle = isCorner ? '#9c2d1f' : '#180d05';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   const words = label.split(' ');
   let lines = [label];
-  if (label.length > 10 && words.length > 1) {
+  if (label.length > 9 && words.length > 1) {
     let best: { score: number; lines: string[] } | null = null;
     for (let i = 1; i < words.length; i++) {
       const a = words.slice(0, i).join(' ');
@@ -121,18 +121,18 @@ function drawTileCanvas(
     if (best) lines = best.lines;
   }
 
-  let size = isCorner ? 52 : 44;
+  let size = isCorner ? 58 : 52;
   const setFont = (s: number) => {
     ctx.font = `800 ${s}px "Baloo 2", "Plus Jakarta Sans", sans-serif`;
   };
   setFont(size);
-  while (size > 22 && Math.max(...lines.map((l) => ctx.measureText(l).width)) > W - 26) {
-    size -= 3;
+  while (size > 28 && Math.max(...lines.map((l) => ctx.measureText(l).width)) > W - 18) {
+    size -= 2;
     setFont(size);
   }
   const nameY = stripColor ? -H / 2 + stripH + size * 0.72 : -H / 2 + size * 0.88;
   lines.forEach((line, idx) => {
-    ctx.fillText(line, 0, nameY + idx * (size * 1.04));
+    ctx.fillText(line, 0, nameY + idx * (size * 1.02));
   });
 
   // Vector canvas icons for special tiles (zero raw emoji)
@@ -272,26 +272,26 @@ function drawTileCanvas(
   }
   ctx.restore();
 
-  // Bottom price or corner note
-  ctx.fillStyle = '#6b5138';
+  // Bottom price or corner note — bolder and higher contrast for oblique side/top edges
+  ctx.fillStyle = '#3a220d';
   if (tile.price) {
-    ctx.font = '700 38px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(formatRupiah(tile.price), 0, H / 2 - 36);
+    ctx.font = '800 42px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(formatRupiah(tile.price), 0, H / 2 - 34);
   } else if (tile.taxAmount) {
-    ctx.font = '700 34px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`Bayar ${formatRupiah(tile.taxAmount)}`, 0, H / 2 - 36);
+    ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Bayar ${formatRupiah(tile.taxAmount)}`, 0, H / 2 - 34);
   } else if (tile.type === 'go' && tile.subtitle) {
-    ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`Lewat ${tile.subtitle}`, 0, H / 2 - 34);
+    ctx.font = '800 34px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(`Lewat ${tile.subtitle}`, 0, H / 2 - 32);
   } else if (tile.type === 'jail') {
-    ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Cuma mampir', 0, H / 2 - 34);
+    ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Cuma mampir', 0, H / 2 - 32);
   } else if (tile.type === 'freeParking') {
-    ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Istirahat aman', 0, H / 2 - 34);
+    ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Istirahat aman', 0, H / 2 - 32);
   } else if (tile.type === 'goToJail') {
-    ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Langsung ke sel', 0, H / 2 - 34);
+    ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('Langsung ke sel', 0, H / 2 - 32);
   }
 
   ctx.restore();
@@ -363,7 +363,7 @@ export function getBoardTileAtlas(tiles: readonly TileDef[]): BoardTileAtlas {
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
 
   const redraw = () => {
     const ctx = canvas.getContext('2d');

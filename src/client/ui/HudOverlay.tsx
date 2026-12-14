@@ -95,6 +95,9 @@ export function HudOverlay() {
     lowQuality,
     soundMuted,
     activeDrawer,
+    diceAnimating,
+    pawnAnimating,
+    awaitingPawnMove,
     displayCash,
     toggleLowQuality,
     toggleSoundMuted,
@@ -178,9 +181,24 @@ export function HudOverlay() {
       <div className="pm-panel p-4 sm:p-[18px]">
         {currentPlayer && currentTile && (
           <p className="text-[color:var(--muted)] text-[length:var(--text-sm)] leading-relaxed">
-            Sekarang giliran <b className="text-[color:var(--cream)]">{currentPlayer.name}</b> (
-            {getPawnMeta(currentPlayer.pawn).name}), berdiri di{' '}
-            <b className="text-[color:var(--cream)]">{currentTile.name}</b>.
+            {diceAnimating ? (
+              <>
+                Sekarang giliran <b className="text-[color:var(--cream)]">{currentPlayer.name}</b> (
+                {getPawnMeta(currentPlayer.pawn).name}), sedang mengocok dadu...
+              </>
+            ) : pawnAnimating || awaitingPawnMove ? (
+              <>
+                Sekarang giliran <b className="text-[color:var(--cream)]">{currentPlayer.name}</b> (
+                {getPawnMeta(currentPlayer.pawn).name}), pion berjalan menuju{' '}
+                <b className="text-[color:var(--cream)]">{currentTile.name}</b>...
+              </>
+            ) : (
+              <>
+                Sekarang giliran <b className="text-[color:var(--cream)]">{currentPlayer.name}</b> (
+                {getPawnMeta(currentPlayer.pawn).name}), berdiri di{' '}
+                <b className="text-[color:var(--cream)]">{currentTile.name}</b>.
+              </>
+            )}
           </p>
         )}
 
@@ -229,7 +247,7 @@ export function HudOverlay() {
               aria-selected={sideTab === id}
               aria-pressed={sideTab === id}
               onClick={() => setSideTab(id)}
-              className={`pm-transition flex-1 min-h-[42px] rounded-[10px] font-bold text-[length:var(--text-body)] cursor-pointer ${
+              className={`pm-transition flex-1 min-h-[44px] rounded-[10px] font-bold text-[length:var(--text-body)] cursor-pointer ${
                 sideTab === id
                   ? 'bg-[var(--cream)] text-[color:var(--ink)]'
                   : 'text-[color:var(--muted)] hover:text-[color:var(--cream)]'
@@ -253,7 +271,7 @@ export function HudOverlay() {
                       aria-label="Lihat aset pemain"
                       value={assetOwner.id}
                       onChange={(e) => setManualAssetOwnerId(e.target.value)}
-                      className="bg-[rgba(6,17,36,0.8)] border border-[var(--line)] rounded-lg px-2 py-1 text-[length:var(--text-sm)] text-[color:var(--cream)] font-semibold"
+                      className="min-h-[44px] bg-[rgba(6,17,36,0.8)] border border-[var(--line)] rounded-lg px-2.5 py-1 text-[length:var(--text-sm)] text-[color:var(--cream)] font-semibold"
                     >
                       {gameState.players.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -265,7 +283,7 @@ export function HudOverlay() {
                   <button
                     type="button"
                     onClick={() => setActiveDrawer('properties')}
-                    className="text-[length:var(--text-sm)] font-bold text-[color:var(--kunyit)] hover:underline cursor-pointer shrink-0"
+                    className="min-h-[44px] px-2.5 text-[length:var(--text-sm)] font-bold text-[color:var(--kunyit)] hover:underline cursor-pointer shrink-0"
                   >
                     Kelola
                   </button>
@@ -402,7 +420,7 @@ export function HudOverlay() {
               <button
                 type="button"
                 onClick={() => setInspectedPlayerId(null)}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
               >
                 Tutup
               </button>
@@ -493,7 +511,7 @@ export function HudOverlay() {
               <button
                 type="button"
                 onClick={() => setActiveDrawer('none')}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[rgba(6,17,36,0.72)] border border-[var(--line)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] cursor-pointer"
               >
                 Tutup
               </button>
@@ -511,7 +529,7 @@ export function HudOverlay() {
               <button
                 type="button"
                 onClick={toggleSoundMuted}
-                className={`pm-transition min-h-[40px] px-4 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
+                className={`pm-transition min-h-[44px] px-4 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
                   soundMuted
                     ? 'bg-[rgba(6,17,36,0.72)] text-[color:var(--muted)] border border-[var(--line)]'
                     : 'bg-[var(--daun)] text-white'
@@ -533,7 +551,7 @@ export function HudOverlay() {
               <button
                 type="button"
                 onClick={toggleLowQuality}
-                className={`pm-transition min-h-[40px] px-4 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
+                className={`pm-transition min-h-[44px] px-4 rounded-full font-bold text-[length:var(--text-sm)] cursor-pointer ${
                   lowQuality
                     ? 'bg-[var(--kunyit)] text-[#3a2703]'
                     : 'bg-[var(--biru)] text-white'
@@ -557,7 +575,7 @@ export function HudOverlay() {
               onClick={leaveToLobby}
               className="pm-cta-brick w-full rounded-2xl py-3 text-[1.1rem] cursor-pointer"
             >
-              Keluar ke Lobby
+              Keluar
             </button>
           </div>
         </div>

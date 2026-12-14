@@ -32,25 +32,32 @@ const INITIAL_CAMERA = { position: [0, 13.8, 13.6] as [number, number, number], 
 const BG_ARGS: [string] = ['#0b1e3a'];
 const FOG_ARGS: [string, number, number] = ['#0b1e3a', 30, 62];
 const HEMI_ARGS: [string, string, number] = ['#bfd4ff', '#2a1c10', 0.85];
-const DIORAMA_TARGET_POS = new THREE.Vector3(0, 0.35, 0);
+const DIORAMA_TARGET_POS = new THREE.Vector3(0, 0.3, -0.35);
+const TOP_TARGET_POS = new THREE.Vector3(0, 0.3, 0.28);
+
+function getPresetTargetPos(preset: CameraPreset): THREE.Vector3 {
+  return preset === 'top' ? TOP_TARGET_POS : DIORAMA_TARGET_POS;
+}
 
 function computeBoardFitDistance(aspect: number, preset: CameraPreset): number {
   const safeAspect = Math.max(0.55, Math.min(aspect, 1.35));
   const halfFovRad = (19 * Math.PI) / 180;
-  // Entire board span including outer wood rim (~13.65 units -> half ~7.35)
-  const needed = 7.45 / (Math.tan(halfFovRad) * safeAspect);
-  const base = preset === 'top' ? 20.5 : 19.8;
-  return Math.max(base, Math.min(needed, 34));
+  // Entire board span including outer wood rim and ownership bars; extra top/bottom clearance in Top-Down for floating UI chips
+  const spanHalf = preset === 'top' ? 8.35 : 7.75;
+  const needed = spanHalf / (Math.tan(halfFovRad) * safeAspect);
+  const base = preset === 'top' ? 23.8 : 20.6;
+  return Math.max(base, Math.min(needed, 36));
 }
 
 function getPresetCameraPos(aspect: number, preset: CameraPreset): THREE.Vector3 {
   const dist = computeBoardFitDistance(aspect, preset);
+  const target = getPresetTargetPos(preset);
   if (preset === 'top') {
-    const el = 1.38;
-    return new THREE.Vector3(0, Math.sin(el) * dist + 0.35, Math.cos(el) * dist);
+    const el = 1.4;
+    return new THREE.Vector3(target.x, Math.sin(el) * dist + target.y, Math.cos(el) * dist + target.z);
   }
   const el = 0.78;
-  return new THREE.Vector3(0, Math.sin(el) * dist + 0.35, Math.cos(el) * dist);
+  return new THREE.Vector3(target.x, Math.sin(el) * dist + target.y, Math.cos(el) * dist + target.z);
 }
 
 function CameraRig({
@@ -80,12 +87,14 @@ function CameraRig({
   const aspect = size.width > 0 && size.height > 0 ? size.width / size.height : 1.25;
 
   useEffect(() => {
-    const goalPos = getPresetCameraPos(aspect, preset === 'follow' ? 'diorama' : preset);
+    const effectivePreset = preset === 'follow' ? 'diorama' : preset;
+    const goalPos = getPresetCameraPos(aspect, effectivePreset);
+    const goalTarget = getPresetTargetPos(effectivePreset);
     if (!mountedRef.current) {
       mountedRef.current = true;
       camera.position.copy(goalPos);
       if (controlsRef.current) {
-        controlsRef.current.target.copy(DIORAMA_TARGET_POS);
+        controlsRef.current.target.copy(goalTarget);
         controlsRef.current.update();
       }
       return;
@@ -94,7 +103,7 @@ function CameraRig({
     returningToDioramaRef.current = false;
     returnDelayRef.current = 0;
     transitionGoalPosRef.current = goalPos;
-    transitionGoalTargetRef.current = DIORAMA_TARGET_POS.clone();
+    transitionGoalTargetRef.current = goalTarget.clone();
   }, [preset, resetSeq, aspect, camera]);
 
   useFrame((_, delta) => {

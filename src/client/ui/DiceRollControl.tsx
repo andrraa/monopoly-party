@@ -138,7 +138,7 @@ export function DiceRollControl() {
                 type="button"
                 disabled={currentPlayer.cash < JAIL_FINE}
                 onClick={() => dispatchIntent({ type: 'PAY_JAIL_FINE' }, currentPlayer.id)}
-                className="pm-transition min-h-[40px] flex-1 px-3 rounded-xl bg-[var(--kunyit)] text-[#3a2703] font-bold text-[length:var(--text-sm)] disabled:opacity-45 cursor-pointer"
+                className="pm-transition min-h-[44px] flex-1 px-3 rounded-xl bg-[var(--kunyit)] text-[#3a2703] font-bold text-[length:var(--text-sm)] disabled:opacity-45 cursor-pointer"
               >
                 Bayar {formatRupiah(JAIL_FINE)}
               </button>
@@ -146,7 +146,7 @@ export function DiceRollControl() {
                 <button
                   type="button"
                   onClick={() => dispatchIntent({ type: 'USE_JAIL_CARD' }, currentPlayer.id)}
-                  className="pm-transition min-h-[40px] flex-1 px-3 rounded-xl bg-[var(--daun)] text-white font-bold text-[length:var(--text-sm)] cursor-pointer"
+                  className="pm-transition min-h-[44px] flex-1 px-3 rounded-xl bg-[var(--daun)] text-white font-bold text-[length:var(--text-sm)] cursor-pointer"
                 >
                   Pakai Kartu Bebas Penjara
                 </button>

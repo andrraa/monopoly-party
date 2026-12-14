@@ -513,9 +513,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           displayCash: snapshotCash(gameState.players),
         }));
       } else {
+        const hasNewMoveTrace =
+          Boolean(res.state.lastMoveTrace?.steps.length) &&
+          res.state.lastMoveTrace?.id !== gameState.lastMoveTrace?.id;
         set({
           gameState: res.state,
           errorBanner: null,
+          awaitingPawnMove: hasNewMoveTrace,
           displayCash: snapshotCash(res.state.players),
         });
       }
