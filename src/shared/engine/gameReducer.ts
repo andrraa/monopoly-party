@@ -39,6 +39,7 @@ import {
   getActivePlayers,
   getAllowedUpgradeTargets,
   getCurrentPlayer,
+  getMaxInitialBuyHousesForPlayer,
   getMaxRegularHousesForPlayer,
   getMortgageTransferFee,
   getMortgageValue,
@@ -954,13 +955,15 @@ export function applyIntent(
       const tile = getTile(state.pendingTileAction.tileIndex);
       const price = tile.price ?? 0;
       const requestedHouses = tile.type === 'property' ? Math.max(0, Math.floor(intent.houses ?? 0)) : 0;
-      const maxBuyHouses = getMaxRegularHousesForPlayer(actor);
+      const maxBuyHouses = getMaxInitialBuyHousesForPlayer(actor);
 
       if (requestedHouses > maxBuyHouses) {
         return {
           state: rawState,
           error:
-            maxBuyHouses === 2
+            maxBuyHouses === 0
+              ? 'Pembelian awal hanya untuk tanah kosong.'
+              : maxBuyHouses === 2
               ? 'Putaran pertama maksimal beli 2 Rumah.'
               : 'Maksimal 3 Rumah saat membeli kota.',
         };
@@ -1053,9 +1056,15 @@ export function applyIntent(
       }
       prop.ownerId = actor.id;
       state.pendingTileAction = null;
+      const houseSuffix =
+        prop.houses === 5
+          ? ' (Hotel)'
+          : prop.houses > 0
+          ? ` beserta ${prop.houses} Rumah`
+          : '';
       addLog(
         state,
-        `${actor.name} mengambil alih ${tile.name} dari ${prevOwner?.name ?? 'lawan'} seharga ${formatRupiah(check.cost)}!`,
+        `${actor.name} mengambil alih ${tile.name}${houseSuffix} dari ${prevOwner?.name ?? 'lawan'} seharga ${formatRupiah(check.cost)}!`,
         'property',
         actor.id
       );

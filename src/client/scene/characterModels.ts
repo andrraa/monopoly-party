@@ -185,36 +185,36 @@ function addEye(parent: THREE.Object3D, x: number, y: number, z: number, r = 0.0
 
 function buildKomodo(): THREE.Group {
   const g = new THREE.Group();
-  const body = addMesh(g, SPH(0.3, 16, 12), pmMat('#5da34c'), 0, 0.3, -0.05);
-  body.scale.set(0.82, 0.62, 1.45);
-  const belly = addMesh(g, SPH(0.26, 14, 10), pmMat('#8fce7d'), 0, 0.22, 0.02);
-  belly.scale.set(0.7, 0.45, 1.25);
-  const head = addMesh(g, SPH(0.17, 14, 11), pmMat('#6cb45a'), 0, 0.38, 0.42);
-  head.scale.set(0.85, 0.72, 1.25);
-  const snout = addMesh(g, BOX(0.2, 0.13, 0.3), pmMat('#6cb45a'), 0, 0.33, 0.66);
+  const body = addMesh(g, SPH(0.28, 16, 12), pmMat('#5da34c'), 0, 0.28, -0.02);
+  body.scale.set(0.84, 0.64, 1.24);
+  const belly = addMesh(g, SPH(0.24, 14, 10), pmMat('#8fce7d'), 0, 0.21, 0.02);
+  belly.scale.set(0.72, 0.46, 1.08);
+  const head = addMesh(g, SPH(0.16, 14, 11), pmMat('#6cb45a'), 0, 0.36, 0.34);
+  head.scale.set(0.85, 0.72, 1.15);
+  const snout = addMesh(g, BOX(0.19, 0.12, 0.24), pmMat('#6cb45a'), 0, 0.31, 0.52);
   snout.rotation.x = 0.06;
-  addMesh(g, BOX(0.17, 0.05, 0.26), pmMat('#4c8a3f'), 0, 0.26, 0.64);
-  addEye(g, -0.1, 0.47, 0.48, 0.038);
-  addEye(g, 0.1, 0.47, 0.48, 0.038);
-  addMesh(g, SPH(0.045, 10, 8), pmMat('#fff3d6'), -0.1, 0.45, 0.44).scale.set(1, 1, 0.6);
-  addMesh(g, SPH(0.045, 10, 8), pmMat('#fff3d6'), 0.1, 0.45, 0.44).scale.set(1, 1, 0.6);
+  addMesh(g, BOX(0.16, 0.05, 0.2), pmMat('#4c8a3f'), 0, 0.25, 0.51);
+  addEye(g, -0.095, 0.44, 0.39, 0.036);
+  addEye(g, 0.095, 0.44, 0.39, 0.036);
+  addMesh(g, SPH(0.042, 10, 8), pmMat('#fff3d6'), -0.095, 0.43, 0.36).scale.set(1, 1, 0.6);
+  addMesh(g, SPH(0.042, 10, 8), pmMat('#fff3d6'), 0.095, 0.43, 0.36).scale.set(1, 1, 0.6);
 
   const tongue = new THREE.Group();
-  tongue.position.set(0, 0.3, 0.8);
+  tongue.position.set(0, 0.28, 0.63);
   g.add(tongue);
-  addMesh(tongue, BOX(0.035, 0.015, 0.16), pmMat('#d94f4f', 0.5), 0, 0, 0.07);
-  addMesh(tongue, BOX(0.03, 0.015, 0.1), pmMat('#d94f4f', 0.5), -0.035, 0, 0.17, 0, 0.5, 0);
-  addMesh(tongue, BOX(0.03, 0.015, 0.1), pmMat('#d94f4f', 0.5), 0.035, 0, 0.17, 0, -0.5, 0);
+  addMesh(tongue, BOX(0.032, 0.015, 0.12), pmMat('#d94f4f', 0.5), 0, 0, 0.05);
+  addMesh(tongue, BOX(0.028, 0.015, 0.08), pmMat('#d94f4f', 0.5), -0.03, 0, 0.13, 0, 0.5, 0);
+  addMesh(tongue, BOX(0.028, 0.015, 0.08), pmMat('#d94f4f', 0.5), 0.03, 0, 0.13, 0, -0.5, 0);
 
   for (let i = 0; i < 5; i++) {
-    const z = 0.3 - i * 0.19;
+    const z = 0.24 - i * 0.15;
     const s = 1 - i * 0.1;
     addMesh(
       g,
-      CONE(0.075 * s, 0.17 * s, 4),
+      CONE(0.072 * s, 0.16 * s, 4),
       pmMat('#3d7a33'),
       0,
-      0.52 - Math.abs(i - 1.6) * 0.035,
+      0.5 - Math.abs(i - 1.6) * 0.03,
       z,
       0,
       Math.PI / 4,
@@ -222,37 +222,38 @@ function buildKomodo(): THREE.Group {
     );
   }
 
+  // Curled tail stays compact within base disc so Komo never spills outside its tile
   const tail = new THREE.Group();
-  tail.position.set(0, 0.28, -0.42);
+  tail.position.set(0, 0.26, -0.32);
   g.add(tail);
   const segs: Array<[number, number, number, number, number]> = [
-    [0, 0, -0.14, 0.11, 0],
-    [0.1, -0.02, -0.34, 0.09, 0.5],
-    [0.3, -0.05, -0.46, 0.07, 1.1],
-    [0.52, -0.07, -0.44, 0.05, 1.65],
+    [0, 0, -0.1, 0.1, 0],
+    [0.12, -0.02, -0.22, 0.085, 0.7],
+    [0.27, -0.04, -0.25, 0.068, 1.4],
+    [0.37, -0.05, -0.16, 0.05, 2.05],
   ];
   for (const s of segs) {
-    const m = addMesh(tail, CONE(s[3], 0.34, 10), pmMat('#4c8a3f'), s[0], s[1], s[2]);
+    const m = addMesh(tail, CONE(s[3], 0.26, 10), pmMat('#4c8a3f'), s[0], s[1], s[2]);
     m.rotation.set(-Math.PI / 2 + 0.15, 0, 0);
     m.rotateY(s[4]);
   }
 
   const legs: Array<[number, number]> = [
-    [-0.24, 0.28],
-    [0.24, 0.28],
-    [-0.25, -0.3],
-    [0.25, -0.3],
+    [-0.22, 0.22],
+    [0.22, 0.22],
+    [-0.23, -0.24],
+    [0.23, -0.24],
   ];
   for (const p of legs) {
-    addLimb(g, p[0] * 0.7, 0.26, p[1], p[0] * 1.25, 0.05, p[1] + (p[1] > 0 ? 0.1 : -0.1), 0.062, pmMat('#4c8a3f'));
+    addLimb(g, p[0] * 0.7, 0.24, p[1], p[0] * 1.18, 0.05, p[1] + (p[1] > 0 ? 0.08 : -0.08), 0.058, pmMat('#4c8a3f'));
     addMesh(
       g,
-      SPH(0.07, 10, 8),
+      SPH(0.065, 10, 8),
       pmMat('#3d7a33'),
-      p[0] * 1.3,
+      p[0] * 1.22,
       0.045,
-      p[1] + (p[1] > 0 ? 0.14 : -0.14)
-    ).scale.set(1, 0.55, 1.3);
+      p[1] + (p[1] > 0 ? 0.1 : -0.1)
+    ).scale.set(1, 0.55, 1.2);
   }
 
   g.userData.parts = { tail, tongue };
@@ -261,41 +262,60 @@ function buildKomodo(): THREE.Group {
 
 function buildOndel(): THREE.Group {
   const g = new THREE.Group();
-  addMesh(g, CYL(0.17, 0.36, 0.72, 18), pmMat('#c94c3a'), 0, 0.36, 0);
+  addMesh(g, CYL(0.16, 0.34, 0.7, 18), pmMat('#c94c3a'), 0, 0.35, 0);
   const rings: Array<[number, number, string]> = [
-    [0.2, 0.295, '#f2b705'],
-    [0.36, 0.25, '#7fd1c0'],
-    [0.52, 0.208, '#f2b705'],
+    [0.2, 0.28, '#f2b705'],
+    [0.36, 0.238, '#7fd1c0'],
+    [0.52, 0.198, '#f2b705'],
   ];
   for (const r of rings) {
-    addMesh(g, TOR(r[1], 0.028), pmMat(r[2], 0.6), 0, r[0], 0, Math.PI / 2, 0, 0);
+    addMesh(g, TOR(r[1], 0.026), pmMat(r[2], 0.6), 0, r[0], 0, Math.PI / 2, 0, 0);
   }
-  addLimb(g, -0.16, 0.6, 0, -0.42, 0.42, 0.06, 0.055, pmMat('#a83a2b'));
-  addLimb(g, 0.16, 0.6, 0, 0.42, 0.42, 0.06, 0.055, pmMat('#a83a2b'));
-  addMesh(g, SPH(0.065, 10, 8), pmMat('#f0c297', 0.6), -0.44, 0.4, 0.07);
-  addMesh(g, SPH(0.065, 10, 8), pmMat('#f0c297', 0.6), 0.44, 0.4, 0.07);
-  const head = addMesh(g, SPH(0.21, 18, 14), pmMat('#fff3d6', 0.55), 0, 0.88, 0);
-  head.scale.set(0.92, 1.08, 0.92);
-  addEye(g, -0.075, 0.92, 0.175, 0.032);
-  addEye(g, 0.075, 0.92, 0.175, 0.032);
-  addMesh(g, SPH(0.05, 10, 8), pmMat('#f2a49a', 0.6), -0.13, 0.83, 0.15).scale.set(1, 0.8, 0.5);
-  addMesh(g, SPH(0.05, 10, 8), pmMat('#f2a49a', 0.6), 0.13, 0.83, 0.15).scale.set(1, 0.8, 0.5);
-  const smile = addMesh(g, TOR(0.07, 0.016, Math.PI), pmMat('#c94c3a', 0.5), 0, 0.845, 0.185, 0, 0, Math.PI);
+  addLimb(g, -0.15, 0.58, 0, -0.38, 0.42, 0.06, 0.052, pmMat('#a83a2b'));
+  addLimb(g, 0.15, 0.58, 0, 0.38, 0.42, 0.06, 0.052, pmMat('#a83a2b'));
+  addMesh(g, SPH(0.062, 10, 8), pmMat('#f0c297', 0.6), -0.4, 0.4, 0.07);
+  addMesh(g, SPH(0.062, 10, 8), pmMat('#f0c297', 0.6), 0.4, 0.4, 0.07);
+  const head = addMesh(g, SPH(0.21, 18, 14), pmMat('#fff7e6', 0.55), 0, 0.87, 0);
+  head.scale.set(0.94, 1.06, 0.94);
+  addEye(g, -0.075, 0.91, 0.175, 0.032);
+  addEye(g, 0.075, 0.91, 0.175, 0.032);
+  addMesh(g, SPH(0.05, 10, 8), pmMat('#f2a49a', 0.6), -0.13, 0.82, 0.15).scale.set(1, 0.8, 0.5);
+  addMesh(g, SPH(0.05, 10, 8), pmMat('#f2a49a', 0.6), 0.13, 0.82, 0.15).scale.set(1, 0.8, 0.5);
+  const smile = addMesh(g, TOR(0.07, 0.016, Math.PI), pmMat('#c94c3a', 0.5), 0, 0.835, 0.185, 0, 0, Math.PI);
   smile.castShadow = false;
 
+  // Prominent 3D starburst kembang kelapa crown so Oni reads unmistakably from Top-Down AND Diorama
   const crown = new THREE.Group();
-  crown.position.set(0, 1.04, 0);
+  crown.position.set(0, 1.03, 0);
   g.add(crown);
-  const cols = ['#f2b705', '#c94c3a', '#12907f', '#f07d2b', '#2b6cb0', '#e56aa0', '#7ac74f', '#f2b705', '#c94c3a'];
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 8 - 0.5) * 2.1;
-    const r = 0.3;
-    const x = Math.sin(a) * r;
-    const y = Math.cos(a) * r * 0.78;
-    addLimb(crown, 0, 0, 0, x, y, -0.02, 0.014, pmMat('#8a5a2b'));
-    addMesh(crown, SPH(0.075, 12, 10), pmMat(cols[i], 0.55), x, y + 0.03, -0.02);
-    addMesh(crown, SPH(0.04, 10, 8), pmMat('#fff3d6', 0.5), x, y + 0.085, 0.02);
+  // Central golden headband ring on top of head
+  addMesh(crown, TOR(0.15, 0.032), pmMat('#f2b705', 0.45), 0, 0.02, 0, Math.PI / 2, 0, 0);
+  const cols = [
+    '#facc15',
+    '#ec4899',
+    '#14b8a6',
+    '#fb923c',
+    '#a3e635',
+    '#f43f5e',
+    '#38bdf8',
+    '#facc15',
+    '#ec4899',
+    '#14b8a6',
+  ];
+  // Radial starburst ring of 10 flowers (visible as vivid flower halo from straight above)
+  for (let i = 0; i < 10; i++) {
+    const yaw = (i / 10) * Math.PI * 2;
+    const rad = 0.36;
+    const x = Math.cos(yaw) * rad;
+    const z = Math.sin(yaw) * rad;
+    const y = 0.24 + (i % 2) * 0.08;
+    addLimb(crown, 0, 0.02, 0, x, y, z, 0.015, pmMat('#8a5a2b'));
+    addMesh(crown, SPH(0.095, 10, 8), pmMat(cols[i], 0.45), x, y + 0.02, z);
+    addMesh(crown, SPH(0.048, 8, 6), pmMat('#ffffff', 0.4), x * 1.08, y + 0.09, z * 1.08);
   }
+  // Tall center finial blossom
+  addLimb(crown, 0, 0.04, 0, 0, 0.38, 0, 0.018, pmMat('#8a5a2b'));
+  addMesh(crown, SPH(0.105, 10, 8), pmMat('#facc15', 0.4), 0, 0.41, 0);
 
   g.userData.parts = { crown };
   return g;
@@ -303,57 +323,58 @@ function buildOndel(): THREE.Group {
 
 function buildBakso(): THREE.Group {
   const g = new THREE.Group();
-  // Compact warm orange wooden cart body (open top so the oversized rooftop bowl is the unmistakable hero)
-  addMesh(g, BOX(0.62, 0.42, 0.48), pmMat('#f07d2b'), -0.14, 0.44, 0);
-  addMesh(g, BOX(0.68, 0.07, 0.54), pmMat('#c25e1e'), -0.14, 0.68, 0);
-  // Subtle striped front apron trim on cart
-  addMesh(g, BOX(0.66, 0.08, 0.04), pmMat('#12907f'), -0.14, 0.62, 0.27);
-  addMesh(g, BOX(0.66, 0.08, 0.04), pmMat('#12907f'), -0.14, 0.62, -0.27);
+  // Compact warm orange wooden cart body centered closely around origin so it fits neatly inside the base disc
+  addMesh(g, BOX(0.54, 0.38, 0.44), pmMat('#f07d2b'), -0.1, 0.42, 0);
+  addMesh(g, BOX(0.6, 0.065, 0.5), pmMat('#b85216'), -0.1, 0.64, 0);
+  // Subtle red/cream front apron stripe on cart
+  addMesh(g, BOX(0.58, 0.07, 0.04), pmMat('#c94c3a'), -0.1, 0.58, 0.24);
+  addMesh(g, BOX(0.58, 0.07, 0.04), pmMat('#c94c3a'), -0.1, 0.58, -0.24);
 
   // Cart wheels + rear stands
-  addMesh(g, TOR(0.2, 0.045), pmMat('#2a1c10', 0.6), -0.34, 0.2, 0.28);
-  addMesh(g, CYL(0.065, 0.065, 0.06, 10), pmMat('#f2b705', 0.5), -0.34, 0.2, 0.28, Math.PI / 2, 0, 0);
-  addMesh(g, TOR(0.2, 0.045), pmMat('#2a1c10', 0.6), -0.34, 0.2, -0.28);
-  addMesh(g, CYL(0.065, 0.065, 0.06, 10), pmMat('#f2b705', 0.5), -0.34, 0.2, -0.28, Math.PI / 2, 0, 0);
-  addLimb(g, 0.1, 0.26, 0.18, 0.16, 0.02, 0.2, 0.032, pmMat('#5f3c1a'));
-  addLimb(g, 0.1, 0.26, -0.18, 0.16, 0.02, -0.2, 0.032, pmMat('#5f3c1a'));
+  addMesh(g, TOR(0.18, 0.042), pmMat('#2a1c10', 0.6), -0.26, 0.18, 0.25);
+  addMesh(g, CYL(0.06, 0.06, 0.055, 10), pmMat('#f2b705', 0.5), -0.26, 0.18, 0.25, Math.PI / 2, 0, 0);
+  addMesh(g, TOR(0.18, 0.042), pmMat('#2a1c10', 0.6), -0.26, 0.18, -0.25);
+  addMesh(g, CYL(0.06, 0.06, 0.055, 10), pmMat('#f2b705', 0.5), -0.26, 0.18, -0.25, Math.PI / 2, 0, 0);
+  addLimb(g, 0.1, 0.24, 0.16, 0.15, 0.02, 0.18, 0.03, pmMat('#5f3c1a'));
+  addLimb(g, 0.1, 0.24, -0.16, 0.15, 0.02, -0.18, 0.03, pmMat('#5f3c1a'));
 
-  // Oversized iconic Bakso Bowl on top of the cart — the largest element of the model
+  // Oversized iconic WHITE/CREAM porcelain Bakso Bowl (never blue so it never clashes with blue player color)
   const bowl = new THREE.Group();
-  bowl.position.set(-0.14, 0.72, 0);
+  bowl.position.set(-0.1, 0.68, 0);
   g.add(bowl);
-  // Cobalt blue bowl exterior + bold white ceramic rim so it reads as a big circle from Top-Down
-  addMesh(bowl, CYL(0.42, 0.22, 0.34, 20), pmMat('#2563eb', 0.4), 0, 0.17, 0);
-  addMesh(bowl, TOR(0.41, 0.042), pmMat('#ffffff', 0.4), 0, 0.33, 0, Math.PI / 2, 0, 0);
+  // Bright cream-white porcelain bowl exterior + red decorative rim band
+  addMesh(bowl, CYL(0.41, 0.22, 0.34, 20), pmMat('#fffaf0', 0.35), 0, 0.17, 0);
+  addMesh(bowl, TOR(0.38, 0.034), pmMat('#d6362a', 0.4), 0, 0.27, 0, Math.PI / 2, 0, 0);
+  addMesh(bowl, TOR(0.405, 0.04), pmMat('#ffffff', 0.35), 0, 0.33, 0, Math.PI / 2, 0, 0);
   // Warm golden broth surface
-  addMesh(bowl, CYL(0.37, 0.37, 0.035, 20), pmMat('#ffe8a3', 0.4), 0, 0.32, 0);
-  // Chunky meatballs + green scallion garnish
+  addMesh(bowl, CYL(0.36, 0.36, 0.035, 20), pmMat('#f5d78e', 0.4), 0, 0.32, 0);
+  // Rich brown meatballs + red chili & green scallion accents
   const balls: Array<[number, number, number]> = [
-    [-0.14, 0.08, 0.092],
-    [0.12, -0.09, 0.095],
-    [0.08, 0.14, 0.085],
-    [-0.08, -0.13, 0.082],
+    [-0.13, 0.09, 0.098],
+    [0.12, -0.09, 0.1],
+    [0.09, 0.14, 0.088],
+    [-0.08, -0.13, 0.088],
   ];
   for (const [bx, bz, br] of balls) {
-    addMesh(bowl, SPH(br, 10, 8), pmMat('#d4b483', 0.55), bx, 0.37, bz);
+    addMesh(bowl, SPH(br, 10, 8), pmMat('#6b3e1e', 0.55), bx, 0.37, bz);
   }
-  const scallions: Array<[number, number]> = [
-    [0, 0],
-    [-0.19, -0.05],
-    [0.19, 0.04],
+  const scallions: Array<[number, number, string]> = [
+    [0, 0, '#d6362a'],
+    [-0.19, -0.05, '#2e9e6b'],
+    [0.19, 0.04, '#2e9e6b'],
   ];
-  for (const [sx, sz] of scallions) {
-    addMesh(bowl, CYL(0.038, 0.038, 0.025, 8), pmMat('#2e9e6b'), sx, 0.35, sz);
+  for (const [sx, sz, col] of scallions) {
+    addMesh(bowl, CYL(0.042, 0.042, 0.03, 8), pmMat(col), sx, 0.355, sz);
   }
-  // Bold diagonal chopsticks jutting up and out of the bowl (readable from Diorama & Top-Down)
-  addLimb(bowl, -0.14, 0.34, -0.08, 0.42, 0.78, 0.28, 0.026, pmMat('#5f3c1a'));
-  addLimb(bowl, -0.08, 0.34, -0.14, 0.48, 0.7, 0.14, 0.026, pmMat('#5f3c1a'));
-  addMesh(bowl, SPH(0.03, 8, 6), pmMat('#f2b705'), 0.42, 0.78, 0.28);
-  addMesh(bowl, SPH(0.03, 8, 6), pmMat('#f2b705'), 0.48, 0.7, 0.14);
+  // Bold diagonal chopsticks with crimson tips jutting out of the bowl
+  addLimb(bowl, -0.14, 0.34, -0.08, 0.4, 0.78, 0.26, 0.028, pmMat('#4a2c10'));
+  addLimb(bowl, -0.08, 0.34, -0.14, 0.46, 0.7, 0.12, 0.028, pmMat('#4a2c10'));
+  addMesh(bowl, SPH(0.034, 8, 6), pmMat('#d6362a'), 0.4, 0.78, 0.26);
+  addMesh(bowl, SPH(0.034, 8, 6), pmMat('#d6362a'), 0.46, 0.7, 0.12);
 
   // Rising translucent white steam spheres right above the rooftop bowl
   const steam = new THREE.Group();
-  steam.position.set(-0.14, 1.12, 0);
+  steam.position.set(-0.1, 1.08, 0);
   g.add(steam);
   for (let i = 0; i < 3; i++) {
     const sMat = new THREE.MeshLambertMaterial({
@@ -368,26 +389,26 @@ function buildBakso(): THREE.Group {
     s.receiveShadow = false;
   }
 
-  // Taller seller standing beside/behind the cart (head well above cart top)
+  // Taller seller standing right behind cart (neutral warm apron so no player-color mimicry)
   const seller = new THREE.Group();
-  seller.position.set(0.42, 0, 0);
+  seller.position.set(0.34, 0, 0);
   seller.rotation.y = -Math.PI / 2;
   g.add(seller);
-  addLimb(seller, -0.08, 0.52, 0, -0.1, 0.03, 0.08, 0.056, pmMat('#33415e'));
-  addLimb(seller, 0.08, 0.52, 0, 0.11, 0.03, -0.08, 0.056, pmMat('#33415e'));
-  const torso = addMesh(seller, CYL(0.14, 0.17, 0.48, 12), pmMat('#2e9e6b'), 0, 0.76, 0.02);
+  addLimb(seller, -0.07, 0.5, 0, -0.09, 0.03, 0.07, 0.052, pmMat('#3b2f24'));
+  addLimb(seller, 0.07, 0.5, 0, 0.1, 0.03, -0.07, 0.052, pmMat('#3b2f24'));
+  const torso = addMesh(seller, CYL(0.135, 0.16, 0.46, 12), pmMat('#f5ecd8'), 0, 0.74, 0.02);
   torso.rotation.x = 0.1;
-  addLimb(seller, -0.15, 0.92, 0.04, -0.2, 0.74, 0.28, 0.046, pmMat('#2e9e6b'));
-  addLimb(seller, 0.15, 0.92, 0.04, 0.2, 0.74, 0.28, 0.046, pmMat('#2e9e6b'));
-  addMesh(seller, SPH(0.165, 14, 10), pmMat('#f0c297', 0.6), 0, 1.16, 0.05);
-  const cap = addMesh(seller, SPH(0.17, 14, 10), pmMat('#c94c3a', 0.6), 0, 1.22, 0.04);
+  addLimb(seller, -0.14, 0.9, 0.04, -0.19, 0.72, 0.24, 0.042, pmMat('#f5ecd8'));
+  addLimb(seller, 0.14, 0.9, 0.04, 0.19, 0.72, 0.24, 0.042, pmMat('#f5ecd8'));
+  addMesh(seller, SPH(0.155, 14, 10), pmMat('#f0c297', 0.6), 0, 1.12, 0.05);
+  const cap = addMesh(seller, SPH(0.16, 14, 10), pmMat('#c94c3a', 0.6), 0, 1.18, 0.04);
   cap.scale.set(1, 0.62, 1);
-  addMesh(seller, BOX(0.24, 0.032, 0.14), pmMat('#a83a2b'), 0, 1.19, 0.2);
-  addEye(seller, -0.058, 1.17, 0.205, 0.028);
-  addEye(seller, 0.058, 1.17, 0.205, 0.028);
+  addMesh(seller, BOX(0.22, 0.03, 0.13), pmMat('#a83a2b'), 0, 1.15, 0.19);
+  addEye(seller, -0.055, 1.13, 0.195, 0.026);
+  addEye(seller, 0.055, 1.13, 0.195, 0.026);
   // Push handles from cart to seller
-  addLimb(g, 0.17, 0.68, 0.18, 0.36, 0.72, 0.18, 0.026, pmMat('#5f3c1a'));
-  addLimb(g, 0.17, 0.68, -0.18, 0.36, 0.72, -0.18, 0.026, pmMat('#5f3c1a'));
+  addLimb(g, 0.16, 0.64, 0.16, 0.3, 0.7, 0.16, 0.024, pmMat('#5f3c1a'));
+  addLimb(g, 0.16, 0.64, -0.16, 0.3, 0.7, -0.16, 0.024, pmMat('#5f3c1a'));
 
   g.userData.parts = { steam };
   return g;
@@ -447,39 +468,39 @@ function buildBecak(): THREE.Group {
 function buildGaruda(): THREE.Group {
   const g = new THREE.Group();
   const hover = new THREE.Group();
-  hover.position.y = 0.38;
+  hover.position.y = 0.22;
   g.add(hover);
 
   // Dark espresso-chocolate body with high-contrast pure white chest & head
-  const body = addMesh(hover, SPH(0.24, 14, 11), pmMat('#4a2810'), 0, 0.42, 0);
-  body.scale.set(0.88, 1.15, 0.95);
-  const chest = addMesh(hover, SPH(0.2, 12, 10), pmMat('#ffffff', 0.5), 0, 0.4, 0.12);
-  chest.scale.set(0.8, 1.08, 0.72);
-  // Broad fanned dark-chocolate tail with gold trim
+  const body = addMesh(hover, SPH(0.23, 14, 11), pmMat('#4a2810'), 0, 0.42, 0);
+  body.scale.set(0.86, 1.14, 0.94);
+  const chest = addMesh(hover, SPH(0.19, 12, 10), pmMat('#ffffff', 0.5), 0, 0.4, 0.12);
+  chest.scale.set(0.8, 1.06, 0.72);
+  // Broad fanned dark-chocolate tail
   for (let i = -2; i <= 2; i++) {
-    addMesh(hover, BOX(0.11, 0.38, 0.035), pmMat('#3b1e0a'), i * 0.1, 0.06, -0.14, 0.55, i * 0.18, 0);
+    addMesh(hover, BOX(0.1, 0.34, 0.035), pmMat('#3b1e0a'), i * 0.09, 0.08, -0.14, 0.52, i * 0.18, 0);
   }
 
-  // Widest wingspan of all 6 pawns (extends out to ~±1.02) so Top-Down silhouette is unmistakable
+  // Spread dark-chocolate wingspan (widest of all 6 pawns yet contained inside tile footprint)
   const makeWing = (side: number) => {
     const w = new THREE.Group();
-    w.position.set(side * 0.15, 0.58, 0);
+    w.position.set(side * 0.14, 0.56, 0);
     hover.add(w);
     // Bold golden shoulder bar along top leading edge
-    const shoulder = addMesh(w, BOX(0.48, 0.085, 0.17), pmMat('#f2b705'), side * 0.3, 0.17, 0.06);
-    shoulder.rotation.z = side * 0.22;
+    const shoulder = addMesh(w, BOX(0.44, 0.08, 0.16), pmMat('#f2b705'), side * 0.28, 0.16, 0.06);
+    shoulder.rotation.z = side * 0.2;
     for (let i = 0; i < 5; i++) {
-      const len = 0.76 - i * 0.085;
+      const len = 0.68 - i * 0.075;
       const f = addMesh(
         w,
-        SPH(0.16, 10, 8),
+        SPH(0.15, 10, 8),
         pmMat(i % 2 ? '#5e3214' : '#3d1f0b'),
-        side * (0.21 + i * 0.145),
-        0.15 - i * 0.052,
-        -0.02 - i * 0.042
+        side * (0.2 + i * 0.13),
+        0.14 - i * 0.048,
+        -0.02 - i * 0.038
       );
-      f.scale.set(len / 0.32, 0.3, 0.92);
-      f.rotation.z = side * (0.36 - i * 0.13);
+      f.scale.set(len / 0.32, 0.3, 0.9);
+      f.rotation.z = side * (0.34 - i * 0.12);
     }
     return w;
   };
@@ -613,9 +634,9 @@ export function idleAnimateCharacter(
   const s = Math.sin(t * 2.1 + phase);
 
   if (pawnId === 'garuda') {
-    if (p.hover) p.hover.position.y = 0.38 + Math.sin(t * 2.6 + phase) * 0.06;
-    if (p.wingL) p.wingL.rotation.z = Math.sin(t * 5.2 + phase) * 0.2;
-    if (p.wingR) p.wingR.rotation.z = -Math.sin(t * 5.2 + phase) * 0.2;
+    if (p.hover) p.hover.position.y = 0.22 + Math.sin(t * 2.6 + phase) * 0.045;
+    if (p.wingL) p.wingL.rotation.z = Math.sin(t * 5.2 + phase) * 0.18;
+    if (p.wingR) p.wingR.rotation.z = -Math.sin(t * 5.2 + phase) * 0.18;
   } else if (pawnId === 'ondel') {
     group.rotation.z = s * 0.055;
     if (p.crown) p.crown.rotation.z = Math.sin(t * 2.1 + phase + 0.5) * 0.06;

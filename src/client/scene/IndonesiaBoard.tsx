@@ -1,4 +1,5 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOARD_TILES } from '@shared/data/boardIndonesia';
@@ -12,13 +13,17 @@ interface IndonesiaBoardProps {
   onSelectTile: (tileIndex: number) => void;
 }
 
-const OWNER_BAR_GEO = new THREE.BoxGeometry(0.95, 0.14, 0.24);
-const OWNER_TRIM_GEO = new THREE.BoxGeometry(0.99, 0.04, 0.28);
+const OWNER_BAR_GEO = new THREE.BoxGeometry(1.01, 0.18, 0.34);
+const OWNER_TRIM_GEO = new THREE.BoxGeometry(1.05, 0.06, 0.39);
+const FLAG_POLE_GEO = new THREE.CylinderGeometry(0.026, 0.032, 1.05, 8);
+const FLAG_FINIAL_GEO = new THREE.SphereGeometry(0.052, 8, 6);
+const FLAG_PENNANT_GEO = new THREE.BoxGeometry(0.42, 0.24, 0.035);
+const PULSE_RING_GEO = new THREE.RingGeometry(0.32, 0.44, 24);
 
 /**
- * Primary ownership indicator: a bold player-colored ribbon bar along the outer
- * wooden rim of each owned tile — unmistakable in both Diorama and Top-Down views,
- * never covering tile text, pawns, or Joglo buildings.
+ * Primary ownership indicator: a full-tile-width player-colored band along the outer
+ * wooden rim (topmost layer, never covered by houses or tokens) paired with a tall
+ * owner-colored flag at the outer corner. Pulses brightly when ownership transfers.
  */
 const OwnershipBand = memo(function OwnershipBand({
   tileIndex,
@@ -29,30 +34,99 @@ const OwnershipBand = memo(function OwnershipBand({
   color: string;
   mortgaged: boolean;
 }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const barMatRef = useRef<THREE.MeshLambertMaterial>(null);
+  const flagMatRef = useRef<THREE.MeshLambertMaterial>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const prevColorRef = useRef<string | null>(null);
+  const pulseRef = useRef(0);
+
   const { pos, rotY } = useMemo(() => {
     const tf = getTileTransform(tileIndex);
-    const localZ = tf.depth * 0.5 + 0.13;
+    const localZ = tf.depth * 0.5 + 0.16;
     const cos = Math.cos(tf.rotY);
     const sin = Math.sin(tf.rotY);
     const wx = tf.x + localZ * sin;
     const wz = tf.z + localZ * cos;
-    return { pos: [wx, 0.21, wz] as [number, number, number], rotY: tf.rotY };
+    return { pos: [wx, 0.24, wz] as [number, number, number], rotY: tf.rotY };
   }, [tileIndex]);
+
+  useEffect(() => {
+    if (prevColorRef.current !== null && prevColorRef.current !== color) {
+      // Ownership changed (e.g., Ambil Alih or Trade) — run strong 2.8s pulse
+      pulseRef.current = 2.8;
+    } else if (prevColorRef.current === null) {
+      // Freshly acquired tile — subtle pop-in pulse
+      pulseRef.current = 1.0;
+    }
+    prevColorRef.current = color;
+  }, [color]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const baseEmissive = mortgaged ? 0.05 : 0.36;
+    if (pulseRef.current > 0) {
+      pulseRef.current = Math.max(0, pulseRef.current - dt);
+      const t = pulseRef.current;
+      const wave = Math.abs(Math.sin(t * 7.5));
+      const em = baseEmissive + wave * 0.9;
+      if (barMatRef.current) barMatRef.current.emissiveIntensity = em;
+      if (flagMatRef.current) flagMatRef.current.emissiveIntensity = em;
+      if (groupRef.current) {
+        groupRef.current.position.y = pos[1] + wave * 0.12;
+      }
+      if (ringRef.current) {
+        ringRef.current.visible = true;
+        const s = 1 + (1 - (t % 0.7) / 0.7) * 1.1;
+        ringRef.current.scale.setScalar(s);
+      }
+    } else {
+      if (barMatRef.current) barMatRef.current.emissiveIntensity = baseEmissive;
+      if (flagMatRef.current) flagMatRef.current.emissiveIntensity = baseEmissive;
+      if (groupRef.current) groupRef.current.position.y = pos[1];
+      if (ringRef.current) ringRef.current.visible = false;
+    }
+  });
 
   const fill = mortgaged ? '#64748b' : color;
 
   return (
-    <group position={pos} rotation={[0, rotY, 0]}>
-      {/* Dark wooden socket frame for contrast */}
-      <mesh position={[0, -0.05, 0]} geometry={OWNER_TRIM_GEO} material={pmMat('#2a1c10')} />
-      {/* Bold player-colored ownership bar */}
-      <mesh geometry={OWNER_BAR_GEO} castShadow>
+    <group ref={groupRef} position={pos} rotation={[0, rotY, 0]}>
+      {/* Dark wooden frame for crisp high contrast */}
+      <mesh position={[0, -0.06, 0]} geometry={OWNER_TRIM_GEO} material={pmMat('#1f130a')} />
+      {/* Bold full-width player-colored ownership ribbon */}
+      <mesh geometry={OWNER_BAR_GEO} castShadow renderOrder={6}>
         <meshLambertMaterial
+          ref={barMatRef}
           color={fill}
           emissive={fill}
-          emissiveIntensity={mortgaged ? 0.05 : 0.3}
+          emissiveIntensity={mortgaged ? 0.05 : 0.36}
           flatShading
         />
+      </mesh>
+      {/* Tall owner-colored flag at outer corner (clearly visible from Diorama) */}
+      <group position={[0.4, 0.06, 0]}>
+        <mesh position={[0, 0.52, 0]} geometry={FLAG_POLE_GEO} material={pmMat('#3a2410')} castShadow />
+        <mesh position={[0, 1.07, 0]} geometry={FLAG_FINIAL_GEO} material={pmMat('#f2b705')} />
+        <mesh position={[-0.21, 0.9, 0]} geometry={FLAG_PENNANT_GEO} castShadow>
+          <meshLambertMaterial
+            ref={flagMatRef}
+            color={fill}
+            emissive={fill}
+            emissiveIntensity={mortgaged ? 0.05 : 0.38}
+            flatShading
+          />
+        </mesh>
+      </group>
+      {/* Ownership transfer pulse ring */}
+      <mesh
+        ref={ringRef}
+        position={[0, 0.11, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        geometry={PULSE_RING_GEO}
+        visible={false}
+      >
+        <meshBasicMaterial color="#f2b705" transparent opacity={0.85} />
       </mesh>
     </group>
   );

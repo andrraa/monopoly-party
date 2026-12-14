@@ -5,6 +5,7 @@ import type { GameState, MoveAnimationStep, MoveTrace, PlayerState } from '@shar
 import { audioManager } from '../store/audioManager';
 import { getPawnSlotPlacement } from './boardCoords';
 import { buildCharacterModel, idleAnimateCharacter } from './characterModels';
+import { getTopDownPawnBadgeTexture } from './pawnBadgeTextures';
 
 interface PawnOccupancyEntry {
   tile: number;
@@ -38,6 +39,7 @@ interface SinglePawnProps {
   player: PlayerState;
   slotIndex: number;
   isCurrentTurn: boolean;
+  isTopDown: boolean;
   diceAnimating: boolean;
   moveTrace?: MoveTrace | null;
   occupancyRef: React.MutableRefObject<PawnOccupancyEntry[]>;
@@ -57,6 +59,7 @@ function AnimatedPawn({
   player,
   slotIndex,
   isCurrentTurn,
+  isTopDown,
   diceAnimating,
   moveTrace,
   occupancyRef,
@@ -74,6 +77,11 @@ function AnimatedPawn({
     m.userData.baseY = 0;
     return m;
   }, [player.pawn]);
+
+  const topBadgeTexture = useMemo(
+    () => getTopDownPawnBadgeTexture(player.pawn, player.color),
+    [player.pawn, player.color]
+  );
 
   const animRef = useRef({
     displayPos: player.position,
@@ -324,33 +332,60 @@ function AnimatedPawn({
   return (
     <group ref={groupRef}>
       <group ref={scaleWrapRef}>
-        {/* Player-colored base disc — stays fully visible for quick player ID */}
-        <mesh position={[0, 0.045, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.28, 0.31, 0.09, 20]} />
-          <meshLambertMaterial color={player.color} flatShading />
+        {/* Dark outer bevel rim so player color disc separates cleanly from cream tiles */}
+        <mesh position={[0, 0.015, 0]} receiveShadow>
+          <cylinderGeometry args={[0.375, 0.39, 0.03, 24]} />
+          <meshLambertMaterial color="#1b140d" flatShading />
+        </mesh>
+
+        {/* Wide player-colored base disc — wider than character body so color ring stays 100% visible */}
+        <mesh position={[0, 0.055, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.35, 0.365, 0.08, 24]} />
+          <meshLambertMaterial
+            color={player.color}
+            emissive={player.color}
+            emissiveIntensity={0.22}
+            flatShading
+          />
         </mesh>
 
         {/* Active turn glowing kunyit gold ring sitting cleanly above the base disc */}
         <mesh
           ref={ringRef}
-          position={[0, 0.1, 0]}
+          position={[0, 0.11, 0]}
           rotation={[Math.PI / 2, 0, 0]}
           visible={isCurrentTurn}
         >
-          <torusGeometry args={[0.315, 0.032, 6, 20]} />
+          <torusGeometry args={[0.395, 0.036, 6, 24]} />
           <meshLambertMaterial
             color="#f2b705"
             emissive="#f2b705"
-            emissiveIntensity={1.45}
+            emissiveIntensity={1.55}
           />
         </mesh>
 
-        {/* Distinct low-poly 3D character */}
-        <group ref={bodyRef} position={[0, 0.09, 0]}>
-          <group scale={0.78}>
+        {/* Distinct low-poly 3D character kept compact inside the base disc footprint */}
+        <group ref={bodyRef} position={[0, 0.095, 0]}>
+          <group scale={0.58}>
             <primitive object={characterModel} />
           </group>
         </group>
+
+        {/* Dari Atas-only crisp character face + player-color ring medallion (hidden in Diorama) */}
+        {isTopDown && (
+          <group position={[0, 1.06, 0]}>
+            {isCurrentTurn && (
+              <mesh position={[0, -0.01, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={19}>
+                <ringGeometry args={[0.37, 0.44, 28]} />
+                <meshBasicMaterial color="#f2b705" depthTest={false} />
+              </mesh>
+            )}
+            <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={20}>
+              <circleGeometry args={[0.37, 28]} />
+              <meshBasicMaterial map={topBadgeTexture} transparent depthTest={false} />
+            </mesh>
+          </group>
+        )}
       </group>
     </group>
   );
@@ -359,6 +394,7 @@ function AnimatedPawn({
 interface ChubbyPawnsProps {
   gameState: GameState;
   diceAnimating: boolean;
+  isTopDown?: boolean;
   activePawnPosRef?: React.MutableRefObject<THREE.Vector3>;
   onPawnAnimatingChange?: (animating: boolean) => void;
   onPawnPassedGo?: (playerId: string) => void;
@@ -367,6 +403,7 @@ interface ChubbyPawnsProps {
 export function ChubbyPawns({
   gameState,
   diceAnimating,
+  isTopDown = false,
   activePawnPosRef,
   onPawnAnimatingChange,
   onPawnPassedGo,
@@ -413,6 +450,7 @@ export function ChubbyPawns({
           player={player}
           slotIndex={idx}
           isCurrentTurn={idx === gameState.currentPlayerIndex}
+          isTopDown={isTopDown}
           diceAnimating={diceAnimating}
           moveTrace={gameState.lastMoveTrace}
           occupancyRef={occupancyRef}

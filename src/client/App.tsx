@@ -7,6 +7,7 @@ import { HudOverlay } from './ui/HudOverlay';
 import { LobbyScreen } from './ui/LobbyScreen';
 import { FestivalLights } from './ui/PasarMalamArt';
 import { PropertyDrawer } from './ui/PropertyDrawer';
+import { RulesModal } from './ui/RulesModal';
 import { TileActionModal } from './ui/TileActionModal';
 import { TradeModal } from './ui/TradeModal';
 import { shareRoomLink } from './utils/roomUrl';
@@ -31,6 +32,7 @@ export function App() {
     pawnAnimating,
     awaitingPawnMove,
     goBonusNotice,
+    takeoverNotice,
     errorBanner,
     setCameraPreset,
     resetCamera,
@@ -41,11 +43,13 @@ export function App() {
     setPawnAnimating,
     handlePawnPassedGo,
     clearError,
+    clearTakeoverNotice,
     leaveToLobby,
     tryRestoreOnlineSession,
   } = useGameStore();
 
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   useEffect(() => {
     void tryRestoreOnlineSession();
@@ -87,7 +91,14 @@ export function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="pm-chip pm-transition min-h-[44px] px-3.5 py-1.5 text-[length:var(--text-sm)] font-bold text-[color:var(--kunyit)] hover:border-[var(--kunyit)] cursor-pointer"
+            >
+              Aturan
+            </button>
             <button
               type="button"
               onClick={toggleSoundMuted}
@@ -211,6 +222,54 @@ export function App() {
                 </div>
               )}
 
+              {/* Ownership Transfer / Ambil Alih Prominent Banner */}
+              {takeoverNotice && (
+                <div
+                  role="status"
+                  aria-live="assertive"
+                  className="absolute left-3 right-3 top-16 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:min-w-[380px] sm:max-w-[90%] z-30 rounded-2xl bg-[rgba(10,22,44,0.95)] border-2 px-4 py-3 shadow-2xl flex items-center justify-between gap-3"
+                  style={{ borderColor: takeoverNotice.toColor }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="w-4 h-4 rounded-full shrink-0 ring-2 ring-white/80"
+                      style={{ backgroundColor: takeoverNotice.toColor }}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-display font-extrabold text-[1rem] text-[color:var(--kunyit)] leading-tight">
+                        {takeoverNotice.kind === 'takeover'
+                          ? `Ambil Alih! ${takeoverNotice.tileName}`
+                          : `Kepemilikan Pindah: ${takeoverNotice.tileName}`}
+                      </div>
+                      <div className="text-[length:var(--text-sm)] text-[color:var(--cream)] leading-snug mt-0.5">
+                        <b>{takeoverNotice.toName}</b>{' '}
+                        {takeoverNotice.kind === 'takeover' ? 'mengambil alih dari' : 'menerima dari'}{' '}
+                        <b>{takeoverNotice.fromName}</b>
+                        {takeoverNotice.amount > 0 ? (
+                          <span className="tabular-nums text-[color:var(--kunyit)] font-bold">
+                            {' '}
+                            ({formatRupiah(takeoverNotice.amount)})
+                          </span>
+                        ) : null}
+                        {takeoverNotice.houses > 0 && (
+                          <span className="text-[color:var(--muted)]">
+                            {' '}
+                            · {takeoverNotice.houses === 5 ? 'Hotel' : `${takeoverNotice.houses} rumah`} ikut berpindah
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearTakeoverNotice}
+                    className="min-h-[44px] px-3 rounded-xl bg-[rgba(255,255,255,0.1)] text-[color:var(--cream)] font-bold text-[length:var(--text-sm)] hover:bg-[rgba(255,255,255,0.2)] cursor-pointer shrink-0"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              )}
+
               {/* Error Banner Toast */}
               {errorBanner && (
                 <div className="absolute left-3 right-3 bottom-14 z-20 px-4 py-2.5 rounded-2xl bg-[var(--brick)] text-white text-[length:var(--text-sm)] font-bold flex items-center justify-between gap-2 shadow-xl">
@@ -243,6 +302,7 @@ export function App() {
       <TradeModal />
       <AuctionModal />
       <GameOverModal />
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

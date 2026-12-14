@@ -102,15 +102,29 @@ function drawTileCanvas(
     ctx.fillRect(-W / 2, -H / 2 + stripH - 3, W, 3);
   }
 
-  // Tile name — crisp high-contrast lettering readable on all 4 rotated edges
-  const label = isCorner ? tile.shortName : tile.shortName;
-  ctx.fillStyle = isCorner ? '#9c2d1f' : '#180d05';
+  // Top row tiles (20..29) are rotated 180° on the board; flip only the text/icon body
+  // inside the cream area so city names & prices read right-side up from Diorama & Dari Atas
+  // while keeping the color strip & Joglo houses on the inner edge.
+  const flipContentUpright = tile.index >= 20 && tile.index <= 29;
+  const isSideOrTop = tile.index >= 11 && tile.index <= 39;
+
+  ctx.save();
+  if (flipContentUpright) {
+    const contentMidY = stripColor ? stripH / 2 : 0;
+    ctx.translate(0, contentMidY);
+    ctx.rotate(Math.PI);
+    ctx.translate(0, -contentMidY);
+  }
+
+  // Tile name — crisp high-contrast lettering readable on all 4 edges
+  const label = tile.shortName;
+  ctx.fillStyle = isCorner ? '#8f2517' : '#100702';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   const words = label.split(' ');
   let lines = [label];
-  if (label.length > 9 && words.length > 1) {
+  if (label.length > 8 && words.length > 1) {
     let best: { score: number; lines: string[] } | null = null;
     for (let i = 1; i < words.length; i++) {
       const a = words.slice(0, i).join(' ');
@@ -121,22 +135,24 @@ function drawTileCanvas(
     if (best) lines = best.lines;
   }
 
-  let size = isCorner ? 58 : 52;
+  let size = isCorner ? 60 : isSideOrTop ? 58 : 54;
+  const minFont = isSideOrTop ? 34 : 30;
   const setFont = (s: number) => {
     ctx.font = `800 ${s}px "Baloo 2", "Plus Jakarta Sans", sans-serif`;
   };
   setFont(size);
-  while (size > 28 && Math.max(...lines.map((l) => ctx.measureText(l).width)) > W - 18) {
+  while (size > minFont && Math.max(...lines.map((l) => ctx.measureText(l).width)) > W - 14) {
     size -= 2;
     setFont(size);
   }
-  const nameY = stripColor ? -H / 2 + stripH + size * 0.72 : -H / 2 + size * 0.88;
+  const contentTop = stripColor ? -H / 2 + stripH : -H / 2;
+  const nameY = contentTop + (stripColor ? size * 0.72 : size * 0.88);
   lines.forEach((line, idx) => {
-    ctx.fillText(line, 0, nameY + idx * (size * 1.02));
+    ctx.fillText(line, 0, nameY + idx * (size * 1.0));
   });
 
   // Vector canvas icons for special tiles (zero raw emoji)
-  const iconY = isCorner ? H * 0.08 : H * 0.09;
+  const iconY = isCorner ? H * 0.08 : stripColor ? H * 0.14 : H * 0.08;
   ctx.save();
   ctx.translate(0, iconY);
 
@@ -273,9 +289,9 @@ function drawTileCanvas(
   ctx.restore();
 
   // Bottom price or corner note — bolder and higher contrast for oblique side/top edges
-  ctx.fillStyle = '#3a220d';
+  ctx.fillStyle = '#281405';
   if (tile.price) {
-    ctx.font = '800 42px "Plus Jakarta Sans", sans-serif';
+    ctx.font = `800 ${isSideOrTop ? 45 : 42}px "Plus Jakarta Sans", sans-serif`;
     ctx.fillText(formatRupiah(tile.price), 0, H / 2 - 34);
   } else if (tile.taxAmount) {
     ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
@@ -294,6 +310,7 @@ function drawTileCanvas(
     ctx.fillText('Langsung ke sel', 0, H / 2 - 32);
   }
 
+  ctx.restore();
   ctx.restore();
 }
 

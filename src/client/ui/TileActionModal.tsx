@@ -4,7 +4,7 @@ import {
   calculateRent,
   canTakeoverProperty,
   getAllowedUpgradeTargets,
-  getMaxRegularHousesForPlayer,
+  getMaxInitialBuyHousesForPlayer,
   getMortgageValue,
   getTakeoverCost,
   isLandmark,
@@ -215,7 +215,7 @@ export function TileActionModal() {
   // Build Buy options
   const maxBuyHouses =
     isBuyMode && currentPlayer && tile.type === 'property'
-      ? Math.min(getMaxRegularHousesForPlayer(currentPlayer), gameState.housesRemaining)
+      ? Math.min(getMaxInitialBuyHousesForPlayer(currentPlayer), gameState.housesRemaining)
       : 0;
   const clampedBuyHouses = Math.min(selectedBuyHouses, maxBuyHouses);
   const buyTotalCost =
@@ -530,18 +530,45 @@ export function TileActionModal() {
 
           {/* TAKEOVER_PROPERTY Controls */}
           {isTakeoverMode && currentPlayer && (
-            <div className="mt-4 space-y-2.5">
-              <p className="text-[length:var(--text-sm)] font-semibold text-[color:var(--brick)]">
-                Kamu bisa mengambil alih kota ini dengan membayar 2x nilai bangunan.
-              </p>
+            <div className="mt-4 space-y-3">
+              <div className="rounded-xl bg-[#fcebe6] border border-[#e3a397] p-3 space-y-1.5 text-[12px] text-[color:var(--ink)]">
+                <div className="font-extrabold text-[length:var(--text-sm)] text-[color:var(--brick)]">
+                  Aturan Ambil Alih Properti Lawan
+                </div>
+                <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                  <span className="text-[color:var(--ink-soft)]">Harga (2× nilai tanah &amp; rumah)</span>
+                  <b className="text-[color:var(--ink)]">{formatRupiah(takeoverCost)}</b>
+                </div>
+                <div className="text-[color:var(--ink-soft)] leading-snug">
+                  <b>Syarat:</b> Kota non-Hotel &amp; tidak digadai; uang dibayar ke{' '}
+                  <b className="text-[color:var(--ink)]">{owner?.name ?? 'pemilik lama'}</b>.
+                </div>
+                <div className="text-[color:var(--ink-soft)] leading-snug">
+                  <b>Akibat ke bangunan:</b>{' '}
+                  {prop && prop.houses > 0 ? (
+                    <>
+                      <b className="text-[color:var(--ink)]">
+                        {prop.houses} Rumah Joglo
+                      </b>{' '}
+                      yang berdiri tetap utuh dan ikut berpindah ke{' '}
+                      <b className="text-[color:var(--ink)]">{currentPlayer.name}</b>.
+                    </>
+                  ) : (
+                    <>
+                      Kepemilikan tanah langsung berpindah ke{' '}
+                      <b className="text-[color:var(--ink)]">{currentPlayer.name}</b>.
+                    </>
+                  )}
+                </div>
+              </div>
               <button
                 type="button"
                 disabled={!takeoverCheck.ok}
                 onClick={() => dispatchIntent({ type: 'TAKEOVER_PROPERTY' }, currentPlayer.id)}
-                className="pm-cta-brick w-full rounded-xl py-3.5 text-[1.15rem] disabled:opacity-45 cursor-pointer"
+                className="pm-cta-brick w-full min-h-[48px] rounded-xl py-3.5 text-[1.1rem] disabled:opacity-45 cursor-pointer"
               >
                 {takeoverCheck.ok
-                  ? `Ambil Alih, ${formatRupiah(takeoverCost)}`
+                  ? `Ambil Alih (${formatRupiah(takeoverCost)})`
                   : takeoverCheck.reason ?? 'Saldo tidak cukup'}
               </button>
               <button

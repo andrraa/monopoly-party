@@ -47,12 +47,30 @@ export function getGroupHouseRange(
   return { min: Math.min(...counts), max: Math.max(...counts) };
 }
 
+/**
+ * Central rule switches for non-classic Monopoly Party mechanics.
+ * Flipping a flag cleanly turns the rule off without deleting engine code.
+ */
+export const GAME_RULE_FLAGS = {
+  /** Allow bundling 1–3 houses immediately on initial city purchase. */
+  enableInitialHouseBundle: true,
+  /** Allow taking over an opponent's non-landmark city for 2x land + house value. */
+  enableTakeover: true,
+  /** Trigger an auction when a player declines an unowned property (false = skip without auction). */
+  enableDeclineAuction: false,
+} as const;
+
 export function isLandmark(prop: PropertyState | undefined): boolean {
   return (prop?.houses ?? 0) >= 5;
 }
 
 export function getMaxRegularHousesForPlayer(player: PlayerState): number {
   return (player.laps ?? 0) >= 1 ? 3 : 2;
+}
+
+export function getMaxInitialBuyHousesForPlayer(player: PlayerState): number {
+  if (!GAME_RULE_FLAGS.enableInitialHouseBundle) return 0;
+  return getMaxRegularHousesForPlayer(player);
 }
 
 export function getTakeoverCost(state: GameState, tileIndex: number): number {
@@ -68,6 +86,9 @@ export function canTakeoverProperty(
   playerId: string,
   tileIndex: number
 ): { ok: boolean; cost: number; reason?: string } {
+  if (!GAME_RULE_FLAGS.enableTakeover) {
+    return { ok: false, cost: 0, reason: 'Aturan Ambil Alih sedang dimatikan.' };
+  }
   const tile = getTile(tileIndex);
   const prop = state.properties[tileIndex];
   const player = getPlayerById(state, playerId);

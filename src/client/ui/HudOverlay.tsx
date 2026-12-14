@@ -205,7 +205,11 @@ export function HudOverlay() {
         <DiceRollControl />
 
         <div className="text-[color:var(--muted)] text-[length:var(--text-sm)] mt-2.5 text-center min-h-[1.25rem]">
-          {paymentToast ? (
+          {diceAnimating ? (
+            <span className="text-[color:var(--kunyit)] font-semibold">
+              Mengocok dadu...
+            </span>
+          ) : paymentToast ? (
             <span className="text-[color:var(--kunyit)] font-semibold tabular-nums">
               {paymentToast.reason} ({formatRupiah(paymentToast.amount)})
             </span>

@@ -14,6 +14,7 @@ import {
   canUnmortgageProperty,
   getAllowedUpgradeTargets,
   getCurrentPlayer,
+  getMaxInitialBuyHousesForPlayer,
   getMaxRegularHousesForPlayer,
   getPlayerById,
   getPlayerProperties,
@@ -268,7 +269,7 @@ export function chooseBotIntent(state: GameState, botId: string): PlayerIntent |
       // LGR-style: optionally bundle 1..maxBuyHouses houses on initial purchase
       let houses = 0;
       if (tile.type === 'property' && tile.houseCost) {
-        const maxBuy = Math.min(getMaxRegularHousesForPlayer(bot), state.housesRemaining);
+        const maxBuy = Math.min(getMaxInitialBuyHousesForPlayer(bot), state.housesRemaining);
         const cap = difficulty === 'santai' ? Math.min(1, maxBuy) : maxBuy;
         for (let h = cap; h >= 1; h--) {
           const totalCost = price + h * tile.houseCost;

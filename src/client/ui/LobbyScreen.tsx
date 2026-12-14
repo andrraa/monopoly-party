@@ -4,6 +4,12 @@ import type { LobbySeatConfig, PawnId } from '@shared/types/game';
 import { PAWN_ASSETS, getPawnMeta } from '../assets/manifest';
 import { useGameStore } from '../store/gameStore';
 import {
+  DEFAULT_ROSTER,
+  type LobbyTabMode,
+  loadLobbyPrefs,
+  saveLobbyPrefs,
+} from '../store/lobbyPrefs';
+import {
   apiUrl,
   loadSavedPlayerName,
   loadSavedPlayerPawn,
@@ -13,12 +19,13 @@ import {
 import { tryMobileAutoFullscreen } from '../utils/fullscreen';
 import { shareRoomLink } from '../utils/roomUrl';
 import { CharacterAvatar, FestivalLights } from './PasarMalamArt';
+import { RulesModal } from './RulesModal';
 
 const LobbyStage3D = lazy(() =>
   import('../scene/LobbyStage3D').then((m) => ({ default: m.LobbyStage3D }))
 );
 
-type TabMode = 'solo' | 'pass_and_play' | 'online';
+type TabMode = LobbyTabMode;
 
 type InviteStatus =
   | { state: 'idle' }
@@ -28,30 +35,11 @@ type InviteStatus =
   | { state: 'started' }
   | { state: 'not_found' };
 
-const DEFAULT_ROSTER: readonly { name: string; pawn: PawnId }[] = [
-  { name: 'Rani', pawn: 'ondel' },
-  { name: 'Bimo', pawn: 'bakso' },
-  { name: 'Sari', pawn: 'garuda' },
-  { name: 'Dimas', pawn: 'komodo' },
-];
-
 const MODE_NOTES: Record<TabMode, string> = {
   solo: 'Kamu melawan bot. Bot mengambil keputusan beli dan tukar sendiri.',
   pass_and_play: 'Satu HP bergantian dioper ke pemain yang sedang giliran.',
   online: 'Buat ruang privat lalu bagikan tautan atau kode ruang ke teman.',
 };
-
-function createInitialRoster(): LobbySeatConfig[] {
-  return DEFAULT_ROSTER.map((entry, idx) => ({
-    id: `p${idx + 1}`,
-    name: entry.name,
-    pawn: entry.pawn,
-    color: PLAYER_COLORS[idx],
-    isBot: idx > 0,
-    botDifficulty: idx % 2 === 1 ? 'pintar' : 'santai',
-    connected: true,
-  }));
-}
 
 export function LobbyScreen() {
   const {
@@ -78,11 +66,15 @@ export function LobbyScreen() {
     leaveToLobby,
   } = useGameStore();
 
-  const [tab, setTab] = useState<TabMode>(() => (inviteRoomCode ? 'online' : mode));
-  const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(4);
+  const [initialPrefs] = useState(() => loadLobbyPrefs());
+  const [tab, setTab] = useState<TabMode>(() =>
+    inviteRoomCode ? 'online' : initialPrefs.mode
+  );
+  const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(() => initialPrefs.playerCount);
   const [activePlayerIdx, setActivePlayerIdx] = useState(0);
-  const [roster, setRoster] = useState<LobbySeatConfig[]>(createInitialRoster);
-  const [fastMode, setFastMode] = useState(false);
+  const [roster, setRoster] = useState<LobbySeatConfig[]>(() => initialPrefs.roster);
+  const [fastMode, setFastMode] = useState(() => initialPrefs.fastMode);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   const [onlineName, setOnlineName] = useState<string>(() => loadSavedPlayerName());
   const [onlinePawn, setOnlinePawn] = useState<PawnId>(() => loadSavedPlayerPawn() as PawnId);
@@ -90,6 +82,10 @@ export function LobbyScreen() {
   const [busy, setBusy] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [inviteStatus, setInviteStatus] = useState<InviteStatus>({ state: 'idle' });
+
+  useEffect(() => {
+    saveLobbyPrefs({ mode: tab, playerCount, fastMode, roster });
+  }, [tab, playerCount, fastMode, roster]);
 
   const inOnlineLobby = mode === 'online' && Boolean(roomCode) && gameState.phase === 'LOBBY';
   const isOnlineHost = Boolean(localPlayerId && localPlayerId === hostPlayerId);
@@ -280,10 +276,17 @@ export function LobbyScreen() {
           <div className="font-display font-extrabold text-[1.25rem] leading-none text-[color:var(--cream)]">
             Monopoly <span className="text-[color:var(--kunyit)]">Party!</span>
           </div>
-          <div className="flex items-center gap-3 text-[length:var(--text-sm)] text-[color:var(--muted)]">
+          <div className="flex items-center gap-2 sm:gap-3 text-[length:var(--text-sm)] text-[color:var(--muted)]">
             <span className="hidden sm:inline tabular-nums">
               Modal {formatRupiah(STARTING_CASH)} · Lewat MULAI +{formatRupiah(GO_SALARY)}
             </span>
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="pm-chip pm-transition min-h-[44px] px-3.5 py-1.5 font-bold text-[length:var(--text-sm)] text-[color:var(--kunyit)] hover:border-[var(--kunyit)] cursor-pointer"
+            >
+              Aturan
+            </button>
             <button
               type="button"
               onClick={toggleSoundMuted}
@@ -931,6 +934,7 @@ export function LobbyScreen() {
           </section>
         </main>
       </div>
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

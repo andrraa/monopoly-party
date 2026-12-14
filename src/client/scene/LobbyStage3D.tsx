@@ -26,9 +26,10 @@ interface LobbyStage3DProps {
 }
 
 const EXTRA_ROT: Partial<Record<PawnId, number>> = {
-  komodo: 0.4,
-  bakso: -0.35,
-  becak: 0.7,
+  komodo: 0.45,
+  bakso: -0.25,
+  becak: 0.55,
+  garuda: 0,
 };
 
 function StageReadyNotifier({ onReady }: { onReady: () => void }) {
@@ -77,7 +78,7 @@ function PasarMalamStageBackdrop() {
     root.add(stageTop);
 
     const carpet = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.045, 32), pmMat('#a83a2b', 0.9));
-    carpet.position.set(0, 0.83, 0.35);
+    carpet.position.set(0, 0.83, 1.55);
     carpet.receiveShadow = true;
     root.add(carpet);
 
@@ -147,27 +148,27 @@ function StageCharacterSlot({
   const modelWrapRef = useRef<THREE.Group>(null);
 
   const { home, baseRotY, phase, model } = useMemo(() => {
-    const d = (index - 2.5) / 2.5;
-    const x = (index - 2.5) * 1.44;
-    const z = -0.35 - (1 - d * d) * 1.05;
+    // Wide semicircular theater horseshoe with an open center gap between Bakso (idx 2) & Becak (idx 3)
+    // so the selected character stepping onto the center red carpet NEVER obscures any background character.
+    const angle = -1.24 + (index / 5) * 2.48;
+    const x = Math.sin(angle) * 3.32;
+    const z = -0.15 - Math.cos(angle) * 1.95;
     const extraRot = EXTRA_ROT[pawnId] ?? 0;
     const m = buildCharacterModel(pawnId);
     m.userData.baseY = 0;
     return {
       home: new THREE.Vector3(x, 0.81, z),
-      baseRotY: -d * 0.34 + extraRot,
+      baseRotY: -angle * 0.42 + extraRot,
       phase: index * 1.13,
       model: m,
     };
   }, [index, pawnId]);
 
   const targetPos = useMemo(() => {
-    const v = home.clone();
     if (selected) {
-      v.z += 1.55;
-      v.x *= 0.55;
+      return new THREE.Vector3(0, 0.81, 1.55);
     }
-    return v;
+    return home.clone();
   }, [home, selected]);
 
   useEffect(() => {
@@ -183,16 +184,17 @@ function StageCharacterSlot({
 
     if (holderRef.current) {
       holderRef.current.position.lerp(targetPos, lerpSpeed);
+      const goalRotY = selected ? (EXTRA_ROT[pawnId] ?? 0) : baseRotY;
       if (!reducedMotion) {
         holderRef.current.rotation.y =
-          baseRotY + Math.sin(t * 0.7 + phase) * 0.14 + (selected ? Math.sin(t * 1.6) * 0.1 : 0);
+          goalRotY + Math.sin(t * 0.7 + phase) * 0.12 + (selected ? Math.sin(t * 1.6) * 0.08 : 0);
       } else {
-        holderRef.current.rotation.y = baseRotY;
+        holderRef.current.rotation.y = goalRotY;
       }
     }
 
     if (modelWrapRef.current) {
-      const targetScale = selected ? 1.42 : 1.14;
+      const targetScale = selected ? 1.3 : 1.06;
       const s = THREE.MathUtils.lerp(modelWrapRef.current.scale.x, targetScale, lerpSpeed);
       modelWrapRef.current.scale.setScalar(s);
     }
@@ -268,7 +270,7 @@ export function LobbyStage3D({
           <Canvas
             shadows={isSoftware ? false : 'basic'}
             dpr={isSoftware ? [0.75, 0.85] : [1, 1.5]}
-            camera={{ position: [0, 6.2, 11.2], fov: 38, near: 0.1, far: 80 }}
+            camera={{ position: [0, 6.7, 12.6], fov: 38, near: 0.1, far: 80 }}
             gl={{
               antialias: !isSoftware,
               powerPreference: 'high-performance',

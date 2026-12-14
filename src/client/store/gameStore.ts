@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { GO_SALARY, PLAYER_COLORS } from '@shared/data/boardIndonesia';
+import { GO_SALARY, PLAYER_COLORS, getTile } from '@shared/data/boardIndonesia';
 import { chooseBotIntent } from '@shared/engine/botAi';
 import { applyIntent, createInitialGameState } from '@shared/engine/gameReducer';
 import type {
@@ -28,6 +28,18 @@ import { parseRoomCodeFromUrl, syncRoomUrl } from '../utils/roomUrl';
 export type PlayMode = 'solo' | 'pass_and_play' | 'online';
 export type ActiveDrawer = 'none' | 'properties' | 'trade' | 'log' | 'settings';
 
+export interface TakeoverNotice {
+  id: number;
+  tileIndex: number;
+  tileName: string;
+  fromName: string;
+  toName: string;
+  toColor: string;
+  amount: number;
+  houses: number;
+  kind: 'takeover' | 'transfer';
+}
+
 interface GameStoreState {
   screen: 'lobby' | 'game';
   mode: PlayMode;
@@ -51,6 +63,7 @@ interface GameStoreState {
   awaitingPawnMove: boolean;
   displayCash: Record<string, number>;
   goBonusNotice: { id: number; playerName: string } | null;
+  takeoverNotice: TakeoverNotice | null;
 
   setCameraPreset: (preset: CameraPreset) => void;
   resetCamera: () => void;
@@ -62,6 +75,7 @@ interface GameStoreState {
   setPawnAnimating: (animating: boolean) => void;
   handlePawnPassedGo: (playerId: string) => void;
   clearError: () => void;
+  clearTakeoverNotice: () => void;
   clearInviteRoomCode: () => void;
 
   startLocalGame: (
@@ -91,7 +105,42 @@ const DEFAULT_SEATS: LobbySeatConfig[] = [
 let botTimer: number | null = null;
 let netClient: OnlineRoomClient | null = null;
 let goBonusTimer: number | null = null;
+let takeoverTimer: number | null = null;
 let awaitingMoveFallbackTimer: number | null = null;
+
+function detectOwnershipTransfer(prev: GameState, next: GameState): TakeoverNotice | null {
+  if (prev.phase === 'LOBBY' || next.phase === 'LOBBY') return null;
+  const playersById = new Map(next.players.map((p) => [p.id, p]));
+  for (const [idxStr, nextProp] of Object.entries(next.properties)) {
+    const idx = Number(idxStr);
+    const prevProp = prev.properties[idx];
+    if (
+      prevProp?.ownerId &&
+      nextProp?.ownerId &&
+      prevProp.ownerId !== nextProp.ownerId
+    ) {
+      const fromPlayer = playersById.get(prevProp.ownerId) ?? prev.players.find((p) => p.id === prevProp.ownerId);
+      const toPlayer = playersById.get(nextProp.ownerId);
+      if (!fromPlayer || !toPlayer) continue;
+      const isTakeover =
+        Boolean(next.lastPayment?.reason.startsWith('Ambil Alih')) &&
+        next.lastPayment?.tileIndex === idx;
+      const amount = isTakeover ? next.lastPayment?.amount ?? 0 : 0;
+      return {
+        id: Date.now() + idx,
+        tileIndex: idx,
+        tileName: getTile(idx).name,
+        fromName: fromPlayer.name,
+        toName: toPlayer.name,
+        toColor: toPlayer.color,
+        amount,
+        houses: nextProp.houses,
+        kind: isTakeover ? 'takeover' : 'transfer',
+      };
+    }
+  }
+  return null;
+}
 
 function snapshotCash(players: PlayerState[]): Record<string, number> {
   const map: Record<string, number> = {};
@@ -190,6 +239,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           const hasNewMoveTrace =
             Boolean(nextState.lastMoveTrace?.steps.length) &&
             nextState.lastMoveTrace?.id !== prev.lastMoveTrace?.id;
+          const transfer = detectOwnershipTransfer(prev, nextState);
+          if (transfer) {
+            if (takeoverTimer !== null) clearTimeout(takeoverTimer);
+            takeoverTimer = window.setTimeout(() => {
+              set((s) => (s.takeoverNotice?.id === transfer.id ? { takeoverNotice: null } : s));
+            }, 6000);
+          }
           set((s) => {
             const keepFrozenCash =
               !isTerminalOrLobby && (rolledNow || s.diceAnimating || s.pawnAnimating || s.awaitingPawnMove);
@@ -210,6 +266,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
                   ? s.displayCash
                   : snapshotCash(prev.players)
                 : snapshotCash(nextState.players),
+              takeoverNotice: isTerminalOrLobby ? null : transfer ?? s.takeoverNotice,
             };
           });
         },
@@ -243,6 +300,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     awaitingPawnMove: false,
     displayCash: {},
     goBonusNotice: null,
+    takeoverNotice: null,
 
     setCameraPreset: (cameraPreset) => set({ cameraPreset }),
     resetCamera: () => set((s) => ({ cameraPreset: 'diorama', cameraResetSeq: s.cameraResetSeq + 1 })),
@@ -311,6 +369,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }, 2600);
     },
     clearError: () => set({ errorBanner: null }),
+    clearTakeoverNotice: () => set({ takeoverNotice: null }),
     clearInviteRoomCode: () => {
       syncRoomUrl(null);
       set({ inviteRoomCode: null, errorBanner: null });
@@ -340,6 +399,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         awaitingPawnMove: false,
         displayCash: snapshotCash(started.players),
         goBonusNotice: null,
+        takeoverNotice: null,
       });
       scheduleLocalBotStep();
     },
@@ -461,6 +521,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         awaitingPawnMove: false,
         displayCash: {},
         goBonusNotice: null,
+        takeoverNotice: null,
       });
     },
 
@@ -495,6 +556,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       playIntentAudio(gameState, res.state, intent);
+      const transfer = detectOwnershipTransfer(gameState, res.state);
+      if (transfer) {
+        if (takeoverTimer !== null) clearTimeout(takeoverTimer);
+        takeoverTimer = window.setTimeout(() => {
+          set((s) => (s.takeoverNotice?.id === transfer.id ? { takeoverNotice: null } : s));
+        }, 6000);
+      }
       if (intent.type === 'ROLL_DICE') {
         const power = Math.max(
           0.15,
@@ -511,17 +579,19 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           diceAnimating: true,
           awaitingPawnMove: hasNewMoveTrace,
           displayCash: snapshotCash(gameState.players),
+          takeoverNotice: transfer ?? s.takeoverNotice,
         }));
       } else {
         const hasNewMoveTrace =
           Boolean(res.state.lastMoveTrace?.steps.length) &&
           res.state.lastMoveTrace?.id !== gameState.lastMoveTrace?.id;
-        set({
+        set((s) => ({
           gameState: res.state,
           errorBanner: null,
           awaitingPawnMove: hasNewMoveTrace,
           displayCash: snapshotCash(res.state.players),
-        });
+          takeoverNotice: transfer ?? s.takeoverNotice,
+        }));
       }
       scheduleLocalBotStep();
     },

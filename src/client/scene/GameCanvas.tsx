@@ -32,28 +32,34 @@ const INITIAL_CAMERA = { position: [0, 13.8, 13.6] as [number, number, number], 
 const BG_ARGS: [string] = ['#0b1e3a'];
 const FOG_ARGS: [string, number, number] = ['#0b1e3a', 30, 62];
 const HEMI_ARGS: [string, string, number] = ['#bfd4ff', '#2a1c10', 0.85];
-const DIORAMA_TARGET_POS = new THREE.Vector3(0, 0.3, -0.35);
-const TOP_TARGET_POS = new THREE.Vector3(0, 0.3, 0.28);
+const DIORAMA_TARGET_POS = new THREE.Vector3(0, 0.25, -0.35);
+const TOP_TARGET_POS = new THREE.Vector3(0, 0.25, 0.35);
 
 function getPresetTargetPos(preset: CameraPreset): THREE.Vector3 {
   return preset === 'top' ? TOP_TARGET_POS : DIORAMA_TARGET_POS;
 }
 
 function computeBoardFitDistance(aspect: number, preset: CameraPreset): number {
-  const safeAspect = Math.max(0.55, Math.min(aspect, 1.35));
-  const halfFovRad = (19 * Math.PI) / 180;
-  // Entire board span including outer wood rim and ownership bars; extra top/bottom clearance in Top-Down for floating UI chips
-  const spanHalf = preset === 'top' ? 8.35 : 7.75;
-  const needed = spanHalf / (Math.tan(halfFovRad) * safeAspect);
-  const base = preset === 'top' ? 23.8 : 20.6;
-  return Math.max(base, Math.min(needed, 36));
+  const safeAspect = Math.max(0.52, Math.min(aspect, 1.9));
+  const tanHalfV = Math.tan((19 * Math.PI) / 180);
+  const tanHalfH = tanHalfV * safeAspect;
+  if (preset === 'top') {
+    // Fit entire board + outer ownership bands + flags with clearance for top/bottom floating UI chips
+    const neededH = 9.4 / tanHalfH;
+    const neededV = 8.9 / tanHalfV;
+    return Math.max(24.5, Math.min(Math.max(neededH, neededV), 42));
+  }
+  // Diorama: fit full board + all 4 perimeter stalls & festival lights cleanly without cropping on desktop or mobile
+  const neededH = 10.6 / tanHalfH;
+  const neededV = 8.4 / tanHalfV;
+  return Math.max(23.2, Math.min(Math.max(neededH, neededV), 44));
 }
 
 function getPresetCameraPos(aspect: number, preset: CameraPreset): THREE.Vector3 {
   const dist = computeBoardFitDistance(aspect, preset);
   const target = getPresetTargetPos(preset);
   if (preset === 'top') {
-    const el = 1.4;
+    const el = 1.44;
     return new THREE.Vector3(target.x, Math.sin(el) * dist + target.y, Math.cos(el) * dist + target.z);
   }
   const el = 0.78;
@@ -188,7 +194,7 @@ function CameraRig({
       enableDamping
       dampingFactor={0.08}
       minDistance={8.5}
-      maxDistance={36}
+      maxDistance={46}
       maxPolarAngle={Math.PI / 2.2}
       minPolarAngle={0.14}
       onStart={() => {
@@ -292,6 +298,7 @@ export function GameCanvas({
           <ChubbyPawns
             gameState={gameState}
             diceAnimating={diceAnimating}
+            isTopDown={cameraPreset === 'top'}
             activePawnPosRef={activePawnPosRef}
             onPawnAnimatingChange={onPawnAnimatingChange}
             onPawnPassedGo={onPawnPassedGo}

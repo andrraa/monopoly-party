@@ -50,9 +50,10 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
     ring.rotation.x = Math.PI / 2;
     plaza.add(ring);
 
-    // Monas landmark (back center)
+    // Monas landmark (scaled & centered cleanly so its spire NEVER overlaps top-row tiles in Diorama)
     const monas = new THREE.Group();
-    monas.position.set(0, 0.08, -1.75);
+    monas.position.set(0, 0.08, -0.75);
+    monas.scale.setScalar(0.68);
     plaza.add(monas);
 
     const mBase1 = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.18, 1.55), pmMat('#b8a67e', 0.85));
@@ -78,10 +79,11 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
     mCup.castShadow = true;
     monas.add(mCup);
 
-    // Small cultural stage (back left)
+    // Compact low-profile cultural stage tucked into mid-left plaza so it NEVER covers top-row tiles or labels
     const stage = new THREE.Group();
-    stage.position.set(-2.95, 0.08, -2.55);
-    stage.rotation.y = 0.5;
+    stage.position.set(-2.55, 0.08, -0.45);
+    stage.rotation.y = 0.72;
+    stage.scale.setScalar(0.62);
     plaza.add(stage);
 
     const sDeck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 1.3), pmMat('#7a4a20'));
@@ -134,14 +136,14 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
       stage.add(hat);
     }
 
-    // Plaza trees
+    // Compact plaza trees positioned well inside Alun-Alun so top/side tiles stay completely unobstructed
     const plazaTrees: Array<[number, number, number]> = [
-      [-3.7, 1.7, 1.05],
-      [3.7, 1.8, 1.15],
-      [-3.8, -0.5, 0.9],
-      [3.85, -0.35, 0.95],
-      [1.95, -3.7, 0.9],
-      [-1.95, -3.7, 0.85],
+      [-3.55, 1.8, 0.88],
+      [3.55, 1.8, 0.92],
+      [-3.65, -1.9, 0.72],
+      [3.65, -0.35, 0.82],
+      [2.15, -2.65, 0.7],
+      [-1.75, -2.65, 0.68],
     ];
     for (const [x, z, s] of plazaTrees) {
       const tr = buildPasarMalamTree(s);
@@ -178,49 +180,49 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
     felt.receiveShadow = true;
     tray.add(felt);
 
-    // Perimeter festival light poles OUTSIDE the board (no cables crossing tiles or Alun-Alun)
+    // Perimeter festival light poles tightly framing outside the board (no cables crossing tiles, no viewport crop)
     const perimCoords: Array<[number, number]> = [
-      [-8.3, -7.6],
-      [8.3, -7.6],
-      [8.5, 5.4],
-      [-8.5, 5.4],
+      [-7.55, -7.25],
+      [7.55, -7.25],
+      [7.65, 5.1],
+      [-7.65, 5.1],
     ];
     const perimTops: THREE.Vector3[] = [];
     for (const [px, pz] of perimCoords) {
-      addLimb(root, px, -0.4, pz, px, 3.5, pz, 0.05, pmMat('#3a2a16', 0.9));
+      addLimb(root, px, -0.4, pz, px, 3.3, pz, 0.048, pmMat('#3a2a16', 0.9));
       const cap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.1, 8, 6),
+        new THREE.SphereGeometry(0.095, 8, 6),
         pmMat('#f2b705', 0.4, { emissive: new THREE.Color('#f2b705'), emissiveIntensity: 1.4 })
       );
-      cap.position.set(px, 3.58, pz);
+      cap.position.set(px, 3.38, pz);
       root.add(cap);
-      perimTops.push(new THREE.Vector3(px, 3.5, pz));
+      perimTops.push(new THREE.Vector3(px, 3.3, pz));
     }
     // Outer back, right, and left perimeter strands only
-    root.add(buildLightStrand(perimTops[0], perimTops[1], 0.9, 17));
-    root.add(buildLightStrand(perimTops[1], perimTops[2], 0.65, 13));
-    root.add(buildLightStrand(perimTops[3], perimTops[0], 0.65, 13));
+    root.add(buildLightStrand(perimTops[0], perimTops[1], 0.8, 17));
+    root.add(buildLightStrand(perimTops[1], perimTops[2], 0.58, 13));
+    root.add(buildLightStrand(perimTops[3], perimTops[0], 0.58, 13));
 
-    // Surrounding Pasar Malam stalls + trees framed cleanly outside the board without clipping top viewport
+    // Surrounding Pasar Malam stalls + trees framed tightly so all 4 tents fit cleanly inside default Diorama
     const stalls: Array<[number, number, number, string, string]> = [
-      [-9.5, -4.2, 1.25, '#c94c3a', '#fff3d6'],
-      [9.5, -4.4, -1.25, '#12907f', '#fff3d6'],
-      [-9.7, 2.8, 1.65, '#f2b705', '#c94c3a'],
-      [9.7, 2.6, -1.65, '#e56aa0', '#fff3d6'],
+      [-8.35, -3.6, 1.25, '#c94c3a', '#fff3d6'],
+      [8.35, -3.8, -1.25, '#12907f', '#fff3d6'],
+      [-8.4, 2.25, 1.65, '#f2b705', '#c94c3a'],
+      [8.4, 2.1, -1.65, '#e56aa0', '#fff3d6'],
     ];
     for (const [x, z, ry, ca, cb] of stalls) {
       const st = buildPasarMalamStall(ca, cb);
       st.position.set(x, -0.4, z);
       st.rotation.y = ry;
-      st.scale.setScalar(0.86);
+      st.scale.setScalar(0.7);
       root.add(st);
     }
 
     const outerTrees: Array<[number, number, number]> = [
-      [-8.7, -7.8, 1.2],
-      [8.7, -7.8, 1.25],
-      [-10.6, -0.7, 1.25],
-      [10.6, -0.8, 1.3],
+      [-7.95, -6.55, 0.98],
+      [7.95, -6.55, 1.0],
+      [-8.75, -0.7, 0.96],
+      [8.75, -0.8, 1.0],
     ];
     for (const [x, z, s] of outerTrees) {
       const tr = buildPasarMalamTree(s);
@@ -255,8 +257,8 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
       {/* Warm plaza center light */}
       <pointLight position={[0, 3.8, 0.6]} intensity={32} distance={18} decay={1.7} color="#ffb85c" />
 
-      {/* Animated Monas gold flame */}
-      <mesh ref={flameRef} position={[0, 3.56, -1.75]} scale={[0.85, 1.45, 0.85]}>
+      {/* Animated Monas gold flame (aligned with scaled Monas at z=-0.75) */}
+      <mesh ref={flameRef} position={[0, 2.52, -0.75]} scale={[0.62, 1.02, 0.62]}>
         <sphereGeometry args={[0.21, 14, 11]} />
         <meshStandardMaterial
           color="#f2b705"
@@ -268,7 +270,7 @@ export function NusantaraIsland({ diceAnimating = false }: { diceAnimating?: boo
       </mesh>
 
       {/* Animated Orange Referee Cat holding Surprise Card */}
-      <group ref={catRef} position={[2.65, 0.28, -1.55]} rotation={[0, -0.55, 0]} scale={1.25}>
+      <group ref={catRef} position={[2.45, 0.28, -0.95]} rotation={[0, -0.55, 0]} scale={1.15}>
         <primitive object={catModel} />
       </group>
     </group>
